@@ -33,39 +33,74 @@ export function notifyWalletUpdated(wallet: CreditWallet): void {
 }
 
 export function buildOfflinePermissions(role: UserRole): RolePermissions {
-  if (role === 'guest') {
-    return {
-      role,
+  const OFFLINE_ROLE_DEFAULTS: Record<
+    string,
+    Omit<RolePermissions, 'role'>
+  > = {
+    guest: {
       can_run_local_nano: true,
       can_install_store_apps: true,
       can_compile: false,
       can_publish_store: false,
       can_use_carbon_models: false,
+      can_access_admin: false,
       max_gadgets: 20,
       initial_bonus_credits: 0,
-    };
-  }
-
-  const isVip = role === 'judge' || role === 'pro_user' || role === 'admin';
-  const initialBonus =
-    role === 'admin'
-      ? 10000
-      : role === 'judge'
-        ? 1000
-        : role === 'pro_user'
-          ? 500
-          : 50;
-
-  return {
-    role,
-    can_run_local_nano: true,
-    can_install_store_apps: true,
-    can_compile: true,
-    can_publish_store: true,
-    can_use_carbon_models: isVip,
-    max_gadgets: role === 'admin' ? 500 : isVip ? 200 : 50,
-    initial_bonus_credits: initialBonus,
+    },
+    free_user: {
+      can_run_local_nano: true,
+      can_install_store_apps: true,
+      can_compile: true,
+      can_publish_store: true,
+      can_use_carbon_models: false,
+      can_access_admin: false,
+      max_gadgets: 50,
+      initial_bonus_credits: 50,
+    },
+    member: {
+      can_run_local_nano: true,
+      can_install_store_apps: true,
+      can_compile: true,
+      can_publish_store: true,
+      can_use_carbon_models: false,
+      can_access_admin: false,
+      max_gadgets: 50,
+      initial_bonus_credits: 50,
+    },
+    pro_user: {
+      can_run_local_nano: true,
+      can_install_store_apps: true,
+      can_compile: true,
+      can_publish_store: true,
+      can_use_carbon_models: true,
+      can_access_admin: false,
+      max_gadgets: 200,
+      initial_bonus_credits: 500,
+    },
+    judge: {
+      can_run_local_nano: true,
+      can_install_store_apps: true,
+      can_compile: true,
+      can_publish_store: true,
+      can_use_carbon_models: true,
+      can_access_admin: false,
+      max_gadgets: 200,
+      initial_bonus_credits: 1000,
+    },
+    admin: {
+      can_run_local_nano: true,
+      can_install_store_apps: true,
+      can_compile: true,
+      can_publish_store: true,
+      can_use_carbon_models: true,
+      can_access_admin: true,
+      max_gadgets: 500,
+      initial_bonus_credits: 10000,
+    },
   };
+
+  const preset = OFFLINE_ROLE_DEFAULTS[role] ?? OFFLINE_ROLE_DEFAULTS.free_user;
+  return { role, ...preset };
 }
 
 export function readOfflineWallet(userId: string, role: UserRole): CreditWallet {

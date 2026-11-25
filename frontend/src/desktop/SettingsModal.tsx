@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, X } from 'lucide-react';
-import type { SessionState } from '../api/backendClient';
+import { hasCarbonAccess, type SessionState } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
 import { AiPreferencesPanel } from './settings/AiPreferencesPanel';
@@ -137,9 +137,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             inputClasses={inputClasses}
             cfg={cfg}
             session={session}
-            canUseCarbonModels={Boolean(
-              session?.permissions?.can_use_carbon_models || session?.user.role === 'judge'
-            )}
+            canUseCarbonModels={hasCarbonAccess(session)}
             onArchitectModelSaved={onArchitectModelSaved}
             onStatus={setStatusMessage}
             onError={setErrorMessage}

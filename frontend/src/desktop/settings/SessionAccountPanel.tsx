@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { redeemJudgeInvite } from '../../api/authMeClient';
-import type { SessionState } from '../../api/backendClient';
+import { isAuthenticatedSession, type SessionState } from '../../api/backendClient';
 import type { UiDictionary } from '../../i18n/en';
 
 export interface SessionAccountPanelProps {
@@ -76,7 +76,7 @@ export const SessionAccountPanel: React.FC<SessionAccountPanelProps> = ({
     }
   };
 
-  const isGuest = !session || session.user.role === 'guest';
+  const isGuest = !isAuthenticatedSession(session);
 
   return (
     <div

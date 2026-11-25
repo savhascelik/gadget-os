@@ -2,7 +2,11 @@ import crypto from 'node:crypto';
 import type { Context, Next } from 'hono';
 import type { AppDatabase } from '../db/database.js';
 import { ensureWallet } from '../services/creditService.js';
-import { getRolePermissions, normalizeUserRole } from '../services/rbacService.js';
+import {
+  getRoleDisplayName,
+  getRolePermissions,
+  normalizeUserRole,
+} from '../services/rbacService.js';
 import type { UserRecord, UserRole } from '../types.js';
 
 export interface AuthVariables {
@@ -128,9 +132,11 @@ export function createGuestUserAndSession(
   const id = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const now = new Date().toISOString();
   const suffix = id.slice(-4).toUpperCase();
+  const perms = getRolePermissions(db.sqlite, role);
+  const roleTitle = getRoleDisplayName(db.sqlite, role);
   const resolvedName =
-    displayName ?? (role === 'judge' ? `Judge VIP #${suffix}` : `Guest ${suffix}`);
-  const avatarColor = role === 'judge' ? '#F59E0B' : '#10B981';
+    displayName ?? (perms.can_compile ? `${roleTitle} #${suffix}` : `Guest ${suffix}`);
+  const avatarColor = perms.can_use_carbon_models ? '#F59E0B' : '#10B981';
 
   db.sqlite
     .prepare(
@@ -140,13 +146,12 @@ export function createGuestUserAndSession(
     )
     .run(id, role, resolvedName, avatarColor, clientIp ?? null, now);
 
-  const perms = getRolePermissions(db.sqlite, role);
   const initialBonus = overrideInitialBonus ?? perms.initial_bonus_credits;
   ensureWallet(
     db.sqlite,
     id,
     initialBonus,
-    role === 'judge' ? 'Judge VIP welcome bonus' : 'Guest starter bonus'
+    perms.can_compile ? `${roleTitle} invite welcome bonus` : 'Guest starter bonus'
   );
 
   const token = createSessionForUser(db, id, jwtSecret);

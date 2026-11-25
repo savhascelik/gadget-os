@@ -5,18 +5,8 @@ import { recordAdminAudit } from '../middleware/adminAuth.js';
 import type { AuthVariables } from '../middleware/auth.js';
 import { extractClientIp } from '../middleware/rateLimit.js';
 import { adjustCreditsByAdmin, roundCredits } from '../services/creditService.js';
-import { getRolePermissions, normalizeUserRole } from '../services/rbacService.js';
+import { normalizeUserRole, roleExists } from '../services/rbacService.js';
 import { getRateLimitEngine } from '../services/rateLimitService.js';
-import type { UserRole } from '../types.js';
-
-const VALID_ROLES = new Set<UserRole>(['guest', 'free_user', 'member', 'pro_user', 'judge', 'admin']);
-const PERMISSION_KEYS = [
-  'can_run_local_nano',
-  'can_install_store_apps',
-  'can_compile',
-  'can_publish_store',
-  'can_use_carbon_models',
-] as const;
 
 export function createAdminUsersRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
   const router = new Hono<{ Variables: AuthVariables }>();
@@ -27,7 +17,14 @@ export function createAdminUsersRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       .prepare(`SELECT role, COUNT(*) AS cnt FROM users GROUP BY role`)
       .all() as Array<{ role: string; cnt: number }>;
 
-    const usersByRole: Record<string, number> = { guest: 0, free_user: 0, pro_user: 0, judge: 0, admin: 0, total: 0 };
+    const usersByRole: Record<string, number> = {
+      guest: 0,
+      free_user: 0,
+      pro_user: 0,
+      judge: 0,
+      admin: 0,
+      total: 0,
+    };
     for (const r of roleCounts) {
       const norm = r.role === 'member' ? 'free_user' : normalizeUserRole(r.role);
       usersByRole[norm] = (usersByRole[norm] ?? 0) + Number(r.cnt);
@@ -60,7 +57,10 @@ export function createAdminUsersRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
     return c.json({
       usersByRole,
       suspendedUsers: countScalar(`SELECT COUNT(*) AS cnt FROM users WHERE is_suspended = 1`),
-      lockedUsers: countScalar(`SELECT COUNT(*) AS cnt FROM users WHERE locked_until IS NOT NULL AND locked_until > ?`, nowIso),
+      lockedUsers: countScalar(
+        `SELECT COUNT(*) AS cnt FROM users WHERE locked_until IS NOT NULL AND locked_until > ?`,
+        nowIso
+      ),
       economy: {
         totalCloudCreditsSpent: roundCredits(Number(aiAgg.cloud_spent || 0)),
         totalCreditsSaved: roundCredits(Number(aiAgg.local_saved || 0)),
@@ -68,8 +68,13 @@ export function createAdminUsersRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       },
       security: {
         rateLimitBlocks429: getRateLimitEngine(db.sqlite).getStats().totalBlocked429,
-        unresolvedFraudCount: countScalar(`SELECT COUNT(*) AS cnt FROM fraud_detection_logs WHERE resolved_at IS NULL`),
-        activeBlockedIpsCount: countScalar(`SELECT COUNT(*) AS cnt FROM blocked_ips WHERE expires_at IS NULL OR expires_at > ?`, nowIso),
+        unresolvedFraudCount: countScalar(
+          `SELECT COUNT(*) AS cnt FROM fraud_detection_logs WHERE resolved_at IS NULL`
+        ),
+        activeBlockedIpsCount: countScalar(
+          `SELECT COUNT(*) AS cnt FROM blocked_ips WHERE expires_at IS NULL OR expires_at > ?`,
+          nowIso
+        ),
       },
       recentTransactions,
       recentAuditLogs,
@@ -147,10 +152,15 @@ export function createAdminUsersRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
     if (!body) return c.json({ error: 'Invalid JSON payload.' }, 400);
 
-    const nextRole =
-      typeof body.role === 'string' && VALID_ROLES.has(body.role as UserRole)
-        ? (body.role as UserRole)
-        : normalizeUserRole(existing.role);
+    let nextRole = normalizeUserRole(existing.role);
+    if (typeof body.role === 'string') {
+      const requestedRole = body.role.trim().toLowerCase();
+      if (!roleExists(db.sqlite, requestedRole)) {
+        return c.json({ error: `Role "${requestedRole}" does not exist.`, code: 'ROLE_NOT_FOUND' }, 400);
+      }
+      nextRole = requestedRole;
+    }
+
     const nextSuspended =
       typeof body.isSuspended === 'boolean' ? Number(body.isSuspended) : existing.is_suspended;
     const nextReason =
@@ -214,72 +224,6 @@ export function createAdminUsersRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       ipAddress: extractClientIp(c),
     });
     return c.json(result);
-  });
-
-  router.get('/roles', (c) => {
-    const roleRows = db.sqlite
-      .prepare(`SELECT slug, display_name FROM roles WHERE slug != 'member' ORDER BY slug ASC`)
-      .all() as Array<{ slug: string; display_name: string }>;
-    return c.json({
-      roles: roleRows.map((r) => ({
-        slug: r.slug,
-        displayName: r.display_name,
-        ...getRolePermissions(db.sqlite, r.slug),
-      })),
-    });
-  });
-
-  router.put('/roles/:slug', async (c) => {
-    const admin = c.get('user')!;
-    const slug = c.req.param('slug') as UserRole;
-    if (!db.sqlite.prepare(`SELECT slug FROM roles WHERE slug = ?`).get(slug)) {
-      return c.json({ error: 'Role not found.' }, 404);
-    }
-
-    const body = await c.req.json<Record<string, unknown>>().catch(() => null);
-    if (!body) return c.json({ error: 'Invalid JSON payload.' }, 400);
-
-    const cur = getRolePermissions(db.sqlite, slug);
-    const num = (v: unknown, fb: number, min: number, int = false) =>
-      typeof v === 'number' && Number.isFinite(v)
-        ? Math.max(min, int ? Math.floor(v) : v)
-        : fb;
-
-    const nextBonus = num(body.initial_bonus_credits, cur.initial_bonus_credits, 0);
-    const nextHourly = num(body.hourly_credit_limit, cur.hourly_credit_limit, -1);
-    const nextDaily = num(body.daily_credit_limit, cur.daily_credit_limit, -1);
-    const nextMaxGadgets = num(body.max_gadgets, cur.max_gadgets, 0, true);
-    const nextCompiles = num(body.max_daily_compiles, cur.max_daily_compiles, -1, true);
-
-    for (const targetSlug of slug === 'free_user' ? ['free_user', 'member'] : [slug]) {
-      db.sqlite
-        .prepare(
-          `UPDATE roles SET initial_bonus_credits = ?, hourly_credit_limit = ?, daily_credit_limit = ?,
-           max_gadgets = ?, max_daily_compiles = ? WHERE slug = ?`
-        )
-        .run(nextBonus, nextHourly, nextDaily, nextMaxGadgets, nextCompiles, targetSlug);
-
-      for (const permKey of PERMISSION_KEYS) {
-        if (typeof body[permKey] === 'boolean') {
-          db.sqlite
-            .prepare(
-              `INSERT INTO role_permissions (role_slug, permission_key, allowed) VALUES (?, ?, ?)
-               ON CONFLICT(role_slug, permission_key) DO UPDATE SET allowed = excluded.allowed`
-            )
-            .run(targetSlug, permKey, Number(body[permKey]));
-        }
-      }
-    }
-
-    recordAdminAudit(db.sqlite, {
-      adminUserId: admin.id,
-      action: 'ROLE_UPDATED',
-      targetType: 'role',
-      targetId: slug,
-      payload: body,
-      ipAddress: extractClientIp(c),
-    });
-    return c.json({ role: getRolePermissions(db.sqlite, slug) });
   });
 
   return router;

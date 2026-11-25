@@ -122,7 +122,8 @@ export function clearStoredSessionToken(): void {
 }
 
 export function buildOfflineQuota(role: UserRole, compilesUsedToday = 0): QuotaStatus {
-  if (role === 'guest') {
+  const perms = buildOfflinePermissions(role);
+  if (!perms.can_compile) {
     return {
       role,
       dailyCompileLimit: 0,
@@ -132,10 +133,9 @@ export function buildOfflineQuota(role: UserRole, compilesUsedToday = 0): QuotaS
       dayUtc: todayUtc(),
     };
   }
-  const limit =
-    role === 'judge' || role === 'admin' || role === 'pro_user'
-      ? Math.max(env.dailyCompileQuotaGuest * 5, 100)
-      : Math.max(env.dailyCompileQuotaGuest * 2, 40);
+  const limit = perms.can_use_carbon_models
+    ? Math.max(env.dailyCompileQuotaGuest * 5, 100)
+    : Math.max(env.dailyCompileQuotaGuest * 2, 40);
   const remaining = Math.max(0, limit - compilesUsedToday);
   return {
     role,

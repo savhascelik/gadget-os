@@ -78,6 +78,26 @@ function servePwaIcon(
   });
 }
 
+function resolveValidatedPwaOrigin(rawOrigin: string | undefined, cfg: BackendEnv): string | null {
+  if (!rawOrigin) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawOrigin.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  const origin = parsed.origin;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return origin;
+  if (origin === `https://${cfg.appDomain}` || origin === `http://${cfg.appDomain}`) return origin;
+  if (cfg.corsOrigin === '*') return origin;
+  const allowed = cfg.corsOrigin
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return allowed.includes(origin) ? origin : null;
+}
+
 export function createPwaRoutes(db: AppDatabase, cfg: BackendEnv) {
   const pwaRouter = new Hono<{ Variables: AuthVariables }>();
 
@@ -123,14 +143,24 @@ export function createPwaRoutes(db: AppDatabase, cfg: BackendEnv) {
       ? `${row.subtitle} — Powered by ${cfg.appName}`
       : `Standalone Hybrid AI Gadget on ${cfg.appName}`;
     const encodedSlug = encodeURIComponent(slug);
+    const validAppOrigin = resolveValidatedPwaOrigin(c.req.query('origin'), cfg);
+    const reqOrigin = (() => {
+      try {
+        return new URL(c.req.url).origin;
+      } catch {
+        return '';
+      }
+    })();
+    const appPrefix = validAppOrigin ?? '';
+    const iconPrefix = validAppOrigin && reqOrigin ? reqOrigin : '';
 
     const manifest = {
-      id: `/app/${encodedSlug}`,
+      id: `${appPrefix}/app/${encodedSlug}`,
       name: resolvedName,
       short_name: shortName,
       description,
-      start_url: `/app/${encodedSlug}`,
-      scope: `/app/${encodedSlug}`,
+      start_url: `${appPrefix}/app/${encodedSlug}`,
+      scope: `${appPrefix}/app/${encodedSlug}`,
       display: 'standalone',
       display_override: ['window-controls-overlay', 'standalone'],
       orientation: 'any',
@@ -138,25 +168,25 @@ export function createPwaRoutes(db: AppDatabase, cfg: BackendEnv) {
       theme_color: '#0B0D11',
       icons: [
         {
-          src: `/api/v1/pwa/${encodedSlug}/icon-192.png`,
+          src: `${iconPrefix}/api/v1/pwa/${encodedSlug}/icon-192.png`,
           sizes: '192x192',
           type: 'image/png',
           purpose: 'any',
         },
         {
-          src: `/api/v1/pwa/${encodedSlug}/icon-192.png`,
+          src: `${iconPrefix}/api/v1/pwa/${encodedSlug}/icon-192.png`,
           sizes: '192x192',
           type: 'image/png',
           purpose: 'maskable',
         },
         {
-          src: `/api/v1/pwa/${encodedSlug}/icon-512.png`,
+          src: `${iconPrefix}/api/v1/pwa/${encodedSlug}/icon-512.png`,
           sizes: '512x512',
           type: 'image/png',
           purpose: 'any',
         },
         {
-          src: `/api/v1/pwa/${encodedSlug}/icon-512.png`,
+          src: `${iconPrefix}/api/v1/pwa/${encodedSlug}/icon-512.png`,
           sizes: '512x512',
           type: 'image/png',
           purpose: 'maskable',

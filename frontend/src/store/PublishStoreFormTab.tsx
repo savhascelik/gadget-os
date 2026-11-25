@@ -45,7 +45,7 @@ export const PublishStoreFormTab: React.FC<PublishStoreFormTabProps> = ({
   const [publishedSlug, setPublishedSlug] = useState<string | null>(record.storeSlug ?? null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const isGuest = !session || session.user.role === 'guest';
+  const canPublish = Boolean(session?.permissions?.can_publish_store);
   const labelCls = `mb-1.5 block font-mono text-[11px] ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`;
   const inputCls = isLight
     ? 'w-full rounded-lg border border-slate-900/15 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-emerald-600/50 focus:outline-none'
@@ -109,7 +109,7 @@ export const PublishStoreFormTab: React.FC<PublishStoreFormTabProps> = ({
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isGuest) {
+    if (!canPublish) {
       onRequireAuthForPublish();
       return;
     }
@@ -247,7 +247,7 @@ export const PublishStoreFormTab: React.FC<PublishStoreFormTabProps> = ({
         }`}
       >
         {publishing ? <Loader2 size={14} className="animate-spin" /> : <Store size={14} strokeWidth={1.5} />}
-        <span>{isGuest ? 'Create Free Account (+50 cr) to Publish' : 'Publish to Gadget Store'}</span>
+        <span>{!canPublish ? 'Create Free Account (+50 cr) to Publish' : 'Publish to Gadget Store'}</span>
       </button>
     </form>
   );

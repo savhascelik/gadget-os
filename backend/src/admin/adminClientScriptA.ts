@@ -73,14 +73,17 @@ export function getAdminClientScriptA(): string {
     async function renderUsers() {
       var qs = '?q=' + encodeURIComponent(userQuery) + '&role=' + encodeURIComponent(userRoleFilter);
       var d = await api('/users' + qs);
+      var rData = await api('/roles');
+      var allRoleSlugs = (rData.roles || []).map(function(x) { return x.slug; });
+
       var rows = (d.users || []).map(function(u) {
         var statusTags = [];
         if (u.isSuspended) statusTags.push('<span class="tag bad">Suspended</span>');
         if (u.lockedUntil) statusTags.push('<span class="tag warn">Locked</span>');
         if (!statusTags.length) statusTags.push('<span class="tag ok">Active</span>');
 
-        var roleOpts = ['guest','free_user','pro_user','judge','admin'].map(function(r) {
-          return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r + '</option>';
+        var roleOpts = allRoleSlugs.map(function(r) {
+          return '<option value="' + esc(r) + '"' + (u.role === r ? ' selected' : '') + '>' + esc(r) + '</option>';
         }).join('');
 
         return '<tr>' +
@@ -110,7 +113,7 @@ export function getAdminClientScriptA(): string {
           '<div class="toolbar">' +
             '<input id="uSearch" placeholder="Search email, username, ID, IP..." value="' + esc(userQuery) + '" style="min-width:240px" />' +
             '<select id="uRole"><option value="all">All Roles</option>' +
-              ['guest','free_user','pro_user','judge','admin'].map(function(r){ return '<option value="'+r+'"'+(userRoleFilter===r?' selected':'')+'>'+r+'</option>'; }).join('') +
+              allRoleSlugs.map(function(r){ return '<option value="'+esc(r)+'"'+(userRoleFilter===r?' selected':'')+'>'+esc(r)+'</option>'; }).join('') +
             '</select>' +
             '<button class="btn primary" id="uFilterBtn">Filter</button>' +
           '</div>' +
@@ -133,6 +136,7 @@ export function getAdminClientScriptA(): string {
         function cb(k, label) {
           return '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:11.5px"><input type="checkbox" id="rp_' + s + '_' + k + '"' + (r[k] ? ' checked' : '') + ' />' + label + '</label>';
         }
+        var delBtn = r.isBuiltIn ? '' : ' <button class="btn danger" data-act="deleterole" data-slug="' + s + '">Delete</button>';
         return '<tr>' +
           '<td><strong>' + esc(r.displayName) + '</strong><br/><code>' + s + '</code></td>' +
           '<td><input type="number" step="1" id="rb_' + s + '" value="' + r.initial_bonus_credits + '" style="width:84px" /></td>' +
@@ -146,12 +150,21 @@ export function getAdminClientScriptA(): string {
             cb('can_compile', 'Cloud Compile') +
             cb('can_publish_store', 'Store Publish') +
             cb('can_use_carbon_models', 'Carbon VIP') +
+            cb('can_access_admin', 'Admin Console') +
           '</td>' +
-          '<td><button class="btn primary" data-act="saverole" data-slug="' + s + '">Save</button></td>' +
+          '<td><button class="btn primary" data-act="saverole" data-slug="' + s + '">Save</button>' + delBtn + '</td>' +
         '</tr>';
       }).join('');
 
       root.innerHTML =
+        '<div class="card"><h2>Create Custom RBAC Role</h2>' +
+          '<div class="toolbar">' +
+            '<input id="newRoleSlug" placeholder="role_slug (e.g. ops_lead)" style="width:180px" />' +
+            '<input id="newRoleName" placeholder="Display Name (e.g. Ops Lead)" style="width:200px" />' +
+            '<input id="newRoleBonus" type="number" value="100" placeholder="Signup Bonus" style="width:110px" />' +
+            '<button class="btn primary" data-act="createrole">Create Role</button>' +
+          '</div>' +
+        '</div>' +
         '<div class="card"><h2>Roles, Permissions &amp; Velocity Caps (-1 = Unlimited)</h2>' +
         '<div class="table-wrap"><table><thead><tr><th>Role</th><th>Signup Bonus</th><th>Hourly Cap</th><th>Daily Cap</th><th>Max Gadgets</th><th>Daily Compiles</th><th>Permissions</th><th>Action</th></tr></thead><tbody>' +
         rows + '</tbody></table></div></div>';

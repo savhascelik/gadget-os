@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import { isCustomModelProviderActive } from '../ai/firebaseClient';
-import { backendClient, type CreditWallet, type SessionState } from '../api/backendClient';
+import {
+  backendClient,
+  isAuthenticatedSession,
+  type CreditWallet,
+  type SessionState,
+} from '../api/backendClient';
 import { useJudgeInviteAutoLogin } from '../auth/useJudgeInviteAutoLogin';
 import { env, type FrontendEnv } from '../config/env';
 import { getEffectiveEnv, loadRuntimeFirebaseOverrides, saveRuntimeFirebaseOverrides, subscribeRuntimeConfigChanges } from '../config/runtimeKeys';
@@ -87,7 +92,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
   const syncedUserRef = useRef<string | null>(null);
   useEffect(() => {
     const sess = ws.session;
-    if (!sess || sess.user.role === 'guest' || syncedUserRef.current === sess.user.id) return;
+    if (!sess || !isAuthenticatedSession(sess) || syncedUserRef.current === sess.user.id) return;
     syncedUserRef.current = sess.user.id;
     if (sess.settings?.theme === 'dark' || sess.settings?.theme === 'light') setTheme(sess.settings.theme);
     if (sess.settings?.preferredArchitectModel && !loadRuntimeFirebaseOverrides().architectModel) {
@@ -117,7 +122,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
   const handleToggleTheme = useCallback(() => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     toggleTheme();
-    if (ws.session && ws.session.user.role !== 'guest') {
+    if (isAuthenticatedSession(ws.session)) {
       void backendClient.updateMySettings({ theme: nextTheme }).catch(() => undefined);
     }
   }, [theme, toggleTheme, ws.session]);
@@ -136,8 +141,8 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
 
   const handleGuardedCompile = useCallback(
     async (promptText: string) => {
-      const isGuest = !ws.session || ws.session.user.role === 'guest' || ws.session.permissions?.can_compile === false;
-      if (isGuest && !isCustomModelProviderActive()) {
+      const canCompile = Boolean(ws.session?.permissions?.can_compile);
+      if (!canCompile && !isCustomModelProviderActive()) {
         redirectGuestToSignup();
         return;
       }
@@ -283,7 +288,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         onRedeemJudgeInvite={async (code) => applySessionTransition(await backendClient.redeemJudgeInvite(code))}
         onClaimAccount={async (params) => applySessionTransition(await backendClient.claimWorkspace(params))}
         onArchitectModelSaved={(modelId) => {
-          if (ws.session && ws.session.user.role !== 'guest') {
+          if (isAuthenticatedSession(ws.session)) {
             void backendClient.updateMySettings({ preferredArchitectModel: modelId }).catch(() => undefined);
           }
         }}

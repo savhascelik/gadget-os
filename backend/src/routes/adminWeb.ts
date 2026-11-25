@@ -21,7 +21,7 @@ import {
   createRateLimitMiddleware,
   extractClientIp,
 } from '../middleware/rateLimit.js';
-import { normalizeUserRole } from '../services/rbacService.js';
+import { getRolePermissions } from '../services/rbacService.js';
 import { authenticateAccountWithLockout, rowToUserRecord } from './authHelpers.js';
 
 export function createAdminWebRoutes(db: AppDatabase, cfg: BackendEnv) {
@@ -42,7 +42,12 @@ export function createAdminWebRoutes(db: AppDatabase, cfg: BackendEnv) {
     }
 
     const adminCountRow = db.sqlite
-      .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND password_hash IS NOT NULL`)
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM users u
+         JOIN role_permissions rp ON rp.role_slug = u.role
+         WHERE rp.permission_key = 'can_access_admin' AND rp.allowed = 1
+           AND u.password_hash IS NOT NULL AND u.is_suspended = 0`
+      )
       .get() as { cnt: number };
     const hasAdminAccount = Number(adminCountRow.cnt || 0) > 0;
 
@@ -70,7 +75,7 @@ export function createAdminWebRoutes(db: AppDatabase, cfg: BackendEnv) {
       return c.json(auth.payload, auth.status);
     }
 
-    if (normalizeUserRole(auth.account.role) !== 'admin') {
+    if (!getRolePermissions(db.sqlite, auth.account.role).can_access_admin) {
       return c.json(
         { error: 'Administrator privileges required.', code: 'ADMIN_FORBIDDEN' },
         403

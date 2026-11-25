@@ -79,7 +79,8 @@ export const sessionTelemetryClient = {
       const status = (err as Error & { status?: number }).status;
       if (status && status >= 400 && status < 500) throw err;
       const session = ensureOfflineSession();
-      const nextRole = session.user.role === 'judge' ? 'judge' : 'member';
+      const preserveRole = Boolean(session.permissions?.can_compile);
+      const nextRole = preserveRole ? session.user.role : 'member';
       const updatedUser: UserProfile = {
         ...session.user,
         username: session.user.username ?? params.email.split('@')[0],

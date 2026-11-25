@@ -170,26 +170,44 @@ export function validateJudgeInviteCode(
   db: AppDatabase,
   cfg: BackendEnv,
   rawCode: string
-): { valid: boolean; bonusCredits: number } {
+): { valid: boolean; roleSlug: UserRole; bonusCredits: number; codeHash: string | null } {
   const trimmed = rawCode.trim();
-  if (!trimmed) return { valid: false, bonusCredits: 0 };
+  if (!trimmed) return { valid: false, roleSlug: 'guest', bonusCredits: 0, codeHash: null };
 
   const defaultJudgeBonus = getRolePermissions(db.sqlite, 'judge').initial_bonus_credits;
   if (timingSafeSecretEquals(trimmed, cfg.judgeInviteCode)) {
-    return { valid: true, bonusCredits: defaultJudgeBonus };
+    return { valid: true, roleSlug: 'judge', bonusCredits: defaultJudgeBonus, codeHash: null };
   }
 
   const codeHash = crypto.createHash('sha256').update(trimmed, 'utf8').digest('hex');
   const inviteRow = db.sqlite
-    .prepare(`SELECT bonus_credits, max_uses, uses_count FROM magic_invite_codes WHERE code_hash = ? AND active = 1`)
-    .get(codeHash) as { bonus_credits: number; max_uses: number | null; uses_count: number } | undefined;
+    .prepare(
+      `SELECT role_slug, bonus_credits, max_uses, uses_count
+       FROM magic_invite_codes WHERE code_hash = ? AND active = 1`
+    )
+    .get(codeHash) as
+    | { role_slug: string; bonus_credits: number; max_uses: number | null; uses_count: number }
+    | undefined;
 
   if (!inviteRow || (inviteRow.max_uses !== null && inviteRow.uses_count >= inviteRow.max_uses)) {
-    return { valid: false, bonusCredits: 0 };
+    return { valid: false, roleSlug: 'guest', bonusCredits: 0, codeHash: null };
   }
 
-  db.sqlite.prepare(`UPDATE magic_invite_codes SET uses_count = uses_count + 1 WHERE code_hash = ?`).run(codeHash);
-  return { valid: true, bonusCredits: Number(inviteRow.bonus_credits ?? defaultJudgeBonus) };
+  const roleSlug = normalizeUserRole(inviteRow.role_slug || 'judge');
+  const roleBonus = getRolePermissions(db.sqlite, roleSlug).initial_bonus_credits;
+  return {
+    valid: true,
+    roleSlug,
+    bonusCredits: Number(inviteRow.bonus_credits ?? roleBonus),
+    codeHash,
+  };
+}
+
+export function consumeInviteCodeUse(db: AppDatabase, codeHash: string | null): void {
+  if (!codeHash) return;
+  db.sqlite
+    .prepare(`UPDATE magic_invite_codes SET uses_count = uses_count + 1 WHERE code_hash = ?`)
+    .run(codeHash);
 }
 
 export function executeLegacyClaim(
@@ -237,7 +255,9 @@ export function executeLegacyClaim(
     typeof rawDisplayName === 'string' && rawDisplayName.trim().length > 0
       ? rawDisplayName.trim().slice(0, 48)
       : email.split('@')[0];
-  const nextRole: UserRole = targetUser.role === 'judge' ? 'judge' : 'member';
+  const currentPerms = getRolePermissions(db.sqlite, targetUser.role);
+  const preservePrivilegedRole = currentPerms.can_compile;
+  const nextRole: UserRole = preservePrivilegedRole ? targetUser.role : 'member';
   const now = new Date().toISOString();
 
   db.sqlite
@@ -247,7 +267,7 @@ export function executeLegacyClaim(
     )
     .run(username, email, normEmail, hashHex, saltHex, displayName, nextRole, clientIp, clientIp, now, targetUser.id);
 
-  if (nextRole !== 'judge') {
+  if (!preservePrivilegedRole) {
     grantCredits(db.sqlite, targetUser.id, getRolePermissions(db.sqlite, 'free_user').initial_bonus_credits, 'bonus', 'Account claim bonus');
   }
 

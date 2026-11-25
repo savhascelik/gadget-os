@@ -11,7 +11,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { logoutAccount } from '../api/authMeClient';
-import type { CreditWallet, SessionState } from '../api/types';
+import { isAuthenticatedSession, type CreditWallet, type SessionState } from '../api/types';
 import { AuthForms } from '../auth/AuthForms';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { NanoStatusKind } from '../desktop/MenuBar';
@@ -62,7 +62,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     setErrorMsg(null);
   }, [initialTab]);
 
-  const isAuthenticatedUser = Boolean(session && session.user.role !== 'guest');
+  const isAuthenticatedUser = isAuthenticatedSession(session);
 
   const inputCls = isLight
     ? 'w-full rounded-lg border border-slate-900/15 bg-white px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-emerald-600/50 focus:outline-none'

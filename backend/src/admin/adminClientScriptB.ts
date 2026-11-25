@@ -10,6 +10,11 @@ export function getAdminClientScriptB(): string {
     async function renderModels() {
       var mData = await api('/ai-models');
       var sData = await api('/settings');
+      var rData = await api('/roles');
+      var roleOpts = (rData.roles || []).map(function(r) {
+        return '<option value="' + esc(r.slug) + '"' + (r.slug === 'judge' ? ' selected' : '') + '>' + esc(r.slug) + '</option>';
+      }).join('');
+
       var modelRows = (mData.models || []).map(function(m) {
         var id = esc(m.id);
         return '<tr>' +
@@ -24,36 +29,39 @@ export function getAdminClientScriptB(): string {
       }).join('');
 
       var codeRows = (sData.inviteCodes || []).map(function(c) {
-        return '<tr><td><code>' + esc(String(c.code_hash).slice(0, 16)) + '...</code></td><td>' +
+        return '<tr><td><code>' + esc(String(c.code_hash).slice(0, 16)) + '...</code></td><td><code>' +
+          esc(c.role_slug || 'judge') + '</code></td><td>' +
           Number(c.bonus_credits).toFixed(0) + '</td><td>' + esc(c.uses_count) + ' / ' + esc(c.max_uses || 'inf') +
           '</td><td>' + (c.active ? '<span class="tag ok">Active</span>' : '<span class="tag bad">Revoked</span>') +
           '</td><td>' + (c.active ? '<button class="btn danger" data-act="revokecode" data-hash="' + esc(c.code_hash) + '">Deactivate</button>' : '-') + '</td></tr>';
       }).join('');
 
       var banner = latestGeneratedCode
-        ? '<div class="card" style="border-color:var(--accent)"><strong>New Judge Invite Code (Copy Now):</strong> <code>' + esc(latestGeneratedCode) + '</code></div>'
+        ? '<div class="card" style="border-color:var(--accent)"><strong>New Invite Code (Copy Now):</strong> <code>' + esc(latestGeneratedCode) + '</code></div>'
         : '';
 
       root.innerHTML = banner +
         '<div class="card"><h2>AI Model Pricing &amp; Availability</h2><div class="table-wrap"><table><thead><tr><th>Model</th><th>In / 1K</th><th>Out / 1K</th><th>Min Charge</th><th>Carbon Only</th><th>Enabled</th><th>Action</th></tr></thead><tbody>' + modelRows + '</tbody></table></div></div>' +
-        '<div class="card"><h2>Judge VIP Magic Invite Codes</h2>' +
+        '<div class="card"><h2>Role-Based Magic Invite Codes</h2>' +
           '<div class="toolbar">' +
-            '<input id="invRaw" placeholder="Optional custom code (min 6 chars)" style="width:220px" />' +
-            '<input id="invBonus" type="number" value="1000" placeholder="Bonus Credits" style="width:120px" />' +
-            '<input id="invMax" type="number" value="5" placeholder="Max Uses" style="width:100px" />' +
+            '<input id="invRaw" placeholder="Optional custom code (min 6 chars)" style="width:200px" />' +
+            '<select id="invRole">' + roleOpts + '</select>' +
+            '<input id="invBonus" type="number" value="1000" placeholder="Bonus Credits" style="width:110px" />' +
+            '<input id="invMax" type="number" value="5" placeholder="Max Uses" style="width:95px" />' +
             '<button class="btn primary" id="genInviteBtn">Generate Invite Code</button>' +
           '</div>' +
-          '<div class="table-wrap"><table><thead><tr><th>SHA-256 Prefix</th><th>Bonus Credits</th><th>Uses</th><th>Status</th><th>Action</th></tr></thead><tbody>' + (codeRows || '<tr><td colspan="5">No custom invite codes generated yet.</td></tr>') + '</tbody></table></div>' +
+          '<div class="table-wrap"><table><thead><tr><th>SHA-256 Prefix</th><th>Role</th><th>Bonus Credits</th><th>Uses</th><th>Status</th><th>Action</th></tr></thead><tbody>' + (codeRows || '<tr><td colspan="6">No custom invite codes generated yet.</td></tr>') + '</tbody></table></div>' +
         '</div>';
 
       document.getElementById('genInviteBtn').onclick = async function() {
         try {
           var rawCode = document.getElementById('invRaw').value.trim();
+          var roleSlug = document.getElementById('invRole').value;
           var bonusCredits = Number(document.getElementById('invBonus').value || 1000);
           var maxUses = Number(document.getElementById('invMax').value || 0);
-          var created = await api('/invite-codes', { method: 'POST', body: JSON.stringify({ rawCode: rawCode || undefined, bonusCredits: bonusCredits, maxUses: maxUses > 0 ? maxUses : null }) });
+          var created = await api('/invite-codes', { method: 'POST', body: JSON.stringify({ rawCode: rawCode || undefined, roleSlug: roleSlug, bonusCredits: bonusCredits, maxUses: maxUses > 0 ? maxUses : null }) });
           latestGeneratedCode = created.rawCode;
-          toast('Invite code created');
+          toast('Invite code created for role ' + created.roleSlug);
           renderModels();
         } catch (e) { toast(e.message, true); }
       };
@@ -196,6 +204,18 @@ export function getAdminClientScriptB(): string {
         } else if (act === 'kick') {
           await api('/users/' + encodeURIComponent(btn.getAttribute('data-uid')), { method: 'PATCH', body: JSON.stringify({ revokeSessions: true }) });
           toast('User sessions revoked');
+        } else if (act === 'createrole') {
+          var newSlug = document.getElementById('newRoleSlug').value.trim().toLowerCase();
+          var newName = document.getElementById('newRoleName').value.trim();
+          var newBonus = Number(document.getElementById('newRoleBonus').value || 0);
+          await api('/roles', { method: 'POST', body: JSON.stringify({ slug: newSlug, displayName: newName, initial_bonus_credits: newBonus }) });
+          toast('Created role ' + newSlug);
+          App.renderRoles();
+        } else if (act === 'deleterole') {
+          var dSlug = btn.getAttribute('data-slug');
+          await api('/roles/' + encodeURIComponent(dSlug), { method: 'DELETE' });
+          toast('Deleted role ' + dSlug);
+          App.renderRoles();
         } else if (act === 'saverole') {
           var s = btn.getAttribute('data-slug');
           var body = {
@@ -208,7 +228,8 @@ export function getAdminClientScriptB(): string {
             can_install_store_apps: document.getElementById('rp_' + s + '_can_install_store_apps').checked,
             can_compile: document.getElementById('rp_' + s + '_can_compile').checked,
             can_publish_store: document.getElementById('rp_' + s + '_can_publish_store').checked,
-            can_use_carbon_models: document.getElementById('rp_' + s + '_can_use_carbon_models').checked
+            can_use_carbon_models: document.getElementById('rp_' + s + '_can_use_carbon_models').checked,
+            can_access_admin: document.getElementById('rp_' + s + '_can_access_admin').checked
           };
           await api('/roles/' + encodeURIComponent(s), { method: 'PUT', body: JSON.stringify(body) });
           toast('Saved role ' + s);

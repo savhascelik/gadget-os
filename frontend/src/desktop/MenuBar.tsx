@@ -10,7 +10,13 @@ import {
   User,
   WifiOff,
 } from 'lucide-react';
-import type { CommunityMetrics, CreditWallet, SessionState } from '../api/backendClient';
+import {
+  hasCarbonAccess,
+  isAuthenticatedSession,
+  type CommunityMetrics,
+  type CreditWallet,
+  type SessionState,
+} from '../api/backendClient';
 import { CreditWalletPopover } from '../auth/CreditWalletPopover';
 import { isFirebaseConfigured, type FrontendEnv, type OsThemeMode } from '../config/env';
 import { useNetworkOnlineStatus } from '../config/useNetworkOnlineStatus';
@@ -58,16 +64,16 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   const isOnline = useNetworkOnlineStatus();
   const usdFormatted = metrics.estimatedUsdSaved.toFixed(2);
   const firebaseReady = isFirebaseConfigured(cfg);
-  const isGuest = !session || session.user.role === 'guest';
+  const isGuest = !isAuthenticatedSession(session);
+  const isVip = hasCarbonAccess(session);
 
-  const sessionLabel =
-    session?.user.role === 'judge'
+  const sessionLabel = session?.user.username
+    ? `@${session.user.username}`
+    : isVip
       ? dict.menuBar.judgeSession
-      : session?.user.username
-        ? `@${session.user.username}`
-        : !isGuest
-          ? dict.menuBar.claimedSession
-          : dict.menuBar.guestSession;
+      : !isGuest
+        ? dict.menuBar.claimedSession
+        : dict.menuBar.guestSession;
 
   return (
     <header
@@ -187,7 +193,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 : 'border-white/10 bg-white/[0.03] text-zinc-200 hover:bg-white/[0.08]'
             }`}
           >
-            {session?.user.role === 'judge' ? (
+            {isVip ? (
               <ShieldCheck
                 size={12}
                 strokeWidth={1.5}

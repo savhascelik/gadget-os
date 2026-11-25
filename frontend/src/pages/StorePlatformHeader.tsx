@@ -15,7 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { logoutAccount } from '../api/authMeClient';
-import type { CreditWallet, SessionState } from '../api/types';
+import {
+  hasCarbonAccess,
+  isAuthenticatedSession,
+  type CreditWallet,
+  type SessionState,
+} from '../api/types';
 import { CreditWalletPopover } from '../auth/CreditWalletPopover';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import { useNetworkOnlineStatus } from '../config/useNetworkOnlineStatus';
@@ -60,15 +65,15 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
   const isLight = theme === 'light';
   const isOnline = useNetworkOnlineStatus();
   const [signingOut, setSigningOut] = useState(false);
-  const isGuest = !session || session.user.role === 'guest';
+  const isGuest = !isAuthenticatedSession(session);
+  const isVip = hasCarbonAccess(session);
   const isLocalReady = nanoStatus === 'ready' || nanoStatus === 'downloadable';
 
-  const accountLabel =
-    session?.user.role === 'judge'
+  const accountLabel = session?.user.username
+    ? `@${session.user.username}`
+    : isVip
       ? dict.menuBar.judgeSession
-      : session?.user.username
-        ? `@${session.user.username}`
-        : session?.user.displayName || 'Account';
+      : session?.user.displayName || 'Account';
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -241,7 +246,7 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
             onClick={() => onNavigateAuth('signin')}
             className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${pillBtnCls}`}
           >
-            {session?.user.role === 'judge' ? (
+            {isVip ? (
               <ShieldCheck size={12.5} strokeWidth={1.5} className="text-amber-400" />
             ) : isGuest ? (
               <LogIn size={12.5} strokeWidth={1.5} className="text-emerald-400" />

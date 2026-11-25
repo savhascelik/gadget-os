@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Cpu, Loader2, Shield, SlidersHorizontal } from 'lucide-react';
 import { updateMySettings } from '../../api/authMeClient';
-import type { SessionState } from '../../api/types';
+import { isAuthenticatedSession, type SessionState } from '../../api/types';
 import type { FrontendEnv } from '../../config/env';
 import {
   loadRuntimeFirebaseOverrides,
@@ -43,7 +43,7 @@ export const AiPreferencesPanel: React.FC<AiPreferencesPanelProps> = ({
     onStatus(null);
     try {
       saveRuntimeFirebaseOverrides({ architectModel });
-      if (session && session.user.role !== 'guest') {
+      if (isAuthenticatedSession(session)) {
         await updateMySettings({ preferredArchitectModel: architectModel });
       }
       onArchitectModelSaved?.(architectModel);

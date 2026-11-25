@@ -7,6 +7,7 @@ import type { AuthVariables } from '../middleware/auth.js';
 import { extractClientIp } from '../middleware/rateLimit.js';
 import { blockIpAddress } from '../services/fraudService.js';
 import { clearRateLimitsForEntity, getRateLimitEngine } from '../services/rateLimitService.js';
+import { getRolePermissions, roleExists } from '../services/rbacService.js';
 import { listAllSettings, updateSettingsBatch } from '../services/systemSettingsService.js';
 
 export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv) {
@@ -119,38 +120,47 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
   router.post('/invite-codes', async (c) => {
     const admin = c.get('user')!;
     const body = await c.req
-      .json<{ rawCode?: string; bonusCredits?: number; maxUses?: number | null }>()
-      .catch(() => ({} as { rawCode?: string; bonusCredits?: number; maxUses?: number | null }));
+      .json<{ rawCode?: string; roleSlug?: string; bonusCredits?: number; maxUses?: number | null }>()
+      .catch(() => ({} as { rawCode?: string; roleSlug?: string; bonusCredits?: number; maxUses?: number | null }));
+
+    const requestedRole =
+      typeof body.roleSlug === 'string' && body.roleSlug.trim()
+        ? body.roleSlug.trim().toLowerCase()
+        : 'judge';
+    if (!roleExists(db.sqlite, requestedRole)) {
+      return c.json({ error: `Role "${requestedRole}" does not exist.`, code: 'ROLE_NOT_FOUND' }, 400);
+    }
 
     const generated =
       typeof body.rawCode === 'string' && body.rawCode.trim().length >= 6
         ? body.rawCode.trim()
-        : `JUDGE-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        : `VIP-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const codeHash = crypto.createHash('sha256').update(generated, 'utf8').digest('hex');
+    const roleDefaultBonus = getRolePermissions(db.sqlite, requestedRole).initial_bonus_credits;
     const bonusCredits =
       typeof body.bonusCredits === 'number' && body.bonusCredits >= 0
         ? body.bonusCredits
-        : cfg.judgeBonusCredits;
+        : roleDefaultBonus;
     const maxUses =
       typeof body.maxUses === 'number' && body.maxUses >= 1 ? Math.floor(body.maxUses) : null;
 
     db.sqlite
       .prepare(
         `INSERT INTO magic_invite_codes (code_hash, role_slug, bonus_credits, max_uses, uses_count, active, created_at)
-         VALUES (?, 'judge', ?, ?, 0, 1, ?)
-         ON CONFLICT(code_hash) DO UPDATE SET bonus_credits = excluded.bonus_credits, max_uses = excluded.max_uses, active = 1`
+         VALUES (?, ?, ?, ?, 0, 1, ?)
+         ON CONFLICT(code_hash) DO UPDATE SET role_slug = excluded.role_slug, bonus_credits = excluded.bonus_credits, max_uses = excluded.max_uses, active = 1`
       )
-      .run(codeHash, bonusCredits, maxUses, new Date().toISOString());
+      .run(codeHash, requestedRole, bonusCredits, maxUses, new Date().toISOString());
 
     recordAdminAudit(db.sqlite, {
       adminUserId: admin.id,
       action: 'INVITE_CODE_CREATED',
       targetType: 'invite_code',
       targetId: codeHash.slice(0, 12),
-      payload: { bonusCredits, maxUses },
+      payload: { roleSlug: requestedRole, bonusCredits, maxUses },
       ipAddress: extractClientIp(c),
     });
-    return c.json({ rawCode: generated, codeHash, bonusCredits, maxUses }, 201);
+    return c.json({ rawCode: generated, roleSlug: requestedRole, codeHash, bonusCredits, maxUses }, 201);
   });
 
   router.delete('/invite-codes/:hash', (c) => {

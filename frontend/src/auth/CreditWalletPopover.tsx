@@ -2,7 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Coins, Cpu, ShieldCheck, Zap } from 'lucide-react';
 import { fetchCreditsOverview } from '../api/creditsAiClient';
 import { subscribeWalletUpdates } from '../api/offlineVault';
-import type { CreditTransaction, CreditWallet, SessionState } from '../api/types';
+import {
+  hasCarbonAccess,
+  isAuthenticatedSession,
+  type CreditTransaction,
+  type CreditWallet,
+  type SessionState,
+} from '../api/types';
 import type { OsThemeMode } from '../config/env';
 
 export interface CreditWalletPopoverProps {
@@ -43,21 +49,22 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
     setTransactions(overview.transactions);
   }, []);
 
+  const isAuthed = isAuthenticatedSession(session);
+
   useEffect(() => {
-    if (open && session && session.user.role !== 'guest') {
+    if (open && isAuthed) {
       void refreshOverview();
     }
-  }, [open, refreshOverview, session]);
+  }, [isAuthed, open, refreshOverview]);
 
-  if (!session || session.user.role === 'guest') {
+  if (!session || !isAuthed) {
     return null;
   }
 
   const total = wallet?.totalBalance ?? session.wallet?.totalBalance ?? 0;
   const bonus = wallet?.bonusCredits ?? session.wallet?.bonusCredits ?? total;
   const purchased = wallet?.purchasedCredits ?? session.wallet?.purchasedCredits ?? 0;
-  const isJudge = session.user.role === 'judge';
-  const canCarbon = Boolean(session.permissions?.can_use_carbon_models || isJudge);
+  const canCarbon = hasCarbonAccess(session);
 
   return (
     <div className="relative">
@@ -67,7 +74,7 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
         className={`inline-flex h-6 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] font-medium transition ${
-          isJudge
+          canCarbon
             ? isLight
               ? 'border-amber-600/40 bg-amber-500/12 text-[#92400E] hover:bg-amber-500/20'
               : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
@@ -78,7 +85,7 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
       >
         <Coins size={11.5} strokeWidth={1.5} />
         <span>
-          {formatCreditBalance(total)} cr{isJudge ? ' · VIP' : ''}
+          {formatCreditBalance(total)} cr{canCarbon ? ' · VIP' : ''}
         </span>
       </button>
 

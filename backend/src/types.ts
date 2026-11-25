@@ -1,4 +1,6 @@
-export type UserRole = 'guest' | 'free_user' | 'member' | 'pro_user' | 'judge' | 'admin';
+export type BuiltInUserRole = 'guest' | 'free_user' | 'member' | 'pro_user' | 'judge' | 'admin';
+
+export type UserRole = BuiltInUserRole | (string & {});
 
 export type GadgetVisibility = 'private' | 'unlisted' | 'public_store';
 
@@ -33,6 +35,7 @@ export interface RolePermissions {
   can_compile: boolean;
   can_publish_store: boolean;
   can_use_carbon_models: boolean;
+  can_access_admin: boolean;
   max_gadgets: number;
   initial_bonus_credits: number;
   hourly_credit_limit: number;

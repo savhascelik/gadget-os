@@ -5,6 +5,7 @@ import { AppDatabase } from './db/database.js';
 import { createAdminApiGuard } from './middleware/adminAuth.js';
 import { type AuthVariables, createAuthMiddleware } from './middleware/auth.js';
 import { createIpBlockGuard, createRateLimitMiddleware } from './middleware/rateLimit.js';
+import { createAdminRolesRoutes } from './routes/adminRoles.js';
 import { createAdminSystemSecurityRoutes } from './routes/adminSystemSecurity.js';
 import { createAdminUsersRolesRoutes } from './routes/adminUsersRoles.js';
 import { createAdminWebRoutes } from './routes/adminWeb.js';
@@ -93,6 +94,7 @@ export function createApp(
   adminApiRouter.use('*', createAdminApiGuard(db, cfg.jwtSecret));
   adminApiRouter.use('*', createRateLimitMiddleware(db, 'admin'));
   adminApiRouter.route('/', createAdminUsersRolesRoutes(db, cfg));
+  adminApiRouter.route('/', createAdminRolesRoutes(db, cfg));
   adminApiRouter.route('/', createAdminSystemSecurityRoutes(db, cfg));
   app.route('/api/v1/admin', adminApiRouter);
 

@@ -1,35 +1,63 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { BackendEnv } from '../config/env.js';
-import type { RolePermissions, UserRole } from '../types.js';
+import type { BuiltInUserRole, RolePermissions, UserRole } from '../types.js';
+
+export const ROLE_SLUG_REGEX = /^[a-z0-9_-]{2,32}$/;
+
+export const PROTECTED_BUILTIN_ROLES = new Set<BuiltInUserRole>([
+  'guest',
+  'free_user',
+  'member',
+  'pro_user',
+  'judge',
+  'admin',
+]);
+
+export const ALL_PERMISSION_KEYS = [
+  'can_run_local_nano',
+  'can_install_store_apps',
+  'can_compile',
+  'can_publish_store',
+  'can_use_carbon_models',
+  'can_access_admin',
+] as const;
+
+export type PermissionKey = (typeof ALL_PERMISSION_KEYS)[number];
 
 interface RoleSeedSpec {
-  slug: UserRole;
+  slug: BuiltInUserRole;
   displayName: string;
   maxGadgets: number;
   initialBonusCredits: number;
   hourlyCreditLimit: number;
   dailyCreditLimit: number;
   maxDailyCompiles: number;
-  permissions: {
-    can_run_local_nano: boolean;
-    can_install_store_apps: boolean;
-    can_compile: boolean;
-    can_publish_store: boolean;
-    can_use_carbon_models: boolean;
-  };
+  permissions: Record<PermissionKey, boolean>;
 }
 
 export function normalizeUserRole(role: string | null | undefined): UserRole {
-  switch (role) {
-    case 'free_user':
-    case 'member':
-    case 'pro_user':
-    case 'judge':
-    case 'admin':
-      return role;
-    default:
-      return 'guest';
-  }
+  if (!role || typeof role !== 'string') return 'guest';
+  const cleaned = role.trim().toLowerCase();
+  if (!ROLE_SLUG_REGEX.test(cleaned)) return 'guest';
+  return cleaned;
+}
+
+export function roleExists(sqlite: DatabaseSync, rawSlug: string | null | undefined): boolean {
+  if (!rawSlug || typeof rawSlug !== 'string') return false;
+  const cleaned = rawSlug.trim().toLowerCase();
+  if (!ROLE_SLUG_REGEX.test(cleaned)) return false;
+  const row = sqlite.prepare(`SELECT slug FROM roles WHERE slug = ?`).get(cleaned);
+  return Boolean(row);
+}
+
+export function getRoleDisplayName(sqlite: DatabaseSync, rawRole: string | null | undefined): string {
+  const slug = normalizeUserRole(rawRole);
+  const lookup = slug === 'member' ? 'free_user' : slug;
+  const row = sqlite
+    .prepare(`SELECT display_name FROM roles WHERE slug = ?`)
+    .get(lookup) as { display_name: string } | undefined;
+  if (row?.display_name) return row.display_name;
+  return lookup === 'guest' ? 'Guest' : lookup;
 }
 
 export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): void {
@@ -48,6 +76,7 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
         can_compile: false,
         can_publish_store: false,
         can_use_carbon_models: false,
+        can_access_admin: false,
       },
     },
     {
@@ -64,6 +93,7 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
         can_compile: true,
         can_publish_store: true,
         can_use_carbon_models: false,
+        can_access_admin: false,
       },
     },
     {
@@ -80,6 +110,7 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
         can_compile: true,
         can_publish_store: true,
         can_use_carbon_models: false,
+        can_access_admin: false,
       },
     },
     {
@@ -96,6 +127,7 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
         can_compile: true,
         can_publish_store: true,
         can_use_carbon_models: true,
+        can_access_admin: false,
       },
     },
     {
@@ -112,6 +144,7 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
         can_compile: true,
         can_publish_store: true,
         can_use_carbon_models: true,
+        can_access_admin: false,
       },
     },
     {
@@ -128,12 +161,11 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
         can_compile: true,
         can_publish_store: true,
         can_use_carbon_models: true,
+        can_access_admin: true,
       },
     },
   ];
 
-  // One-time upgrade for legacy pre-Phase-12 DBs so old guest/free defaults are hardened once,
-  // while subsequent server restarts preserve Admin Dashboard customizations via DO NOTHING.
   const migratedFlag = sqlite
     .prepare(`SELECT value FROM system_settings WHERE key = 'schema_phase12_roles_v1'`)
     .get() as { value: string } | undefined;
@@ -211,16 +243,17 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
 }
 
 export function getRolePermissions(sqlite: DatabaseSync, rawRole: string | null | undefined): RolePermissions {
-  const role = normalizeUserRole(rawRole);
-  const lookupSlug = role === 'member' ? 'free_user' : role;
+  const normalized = normalizeUserRole(rawRole);
+  const lookupSlug = normalized === 'member' ? 'free_user' : normalized;
 
   const roleRow = sqlite
     .prepare(
-      `SELECT max_gadgets, initial_bonus_credits, hourly_credit_limit, daily_credit_limit, max_daily_compiles
+      `SELECT slug, max_gadgets, initial_bonus_credits, hourly_credit_limit, daily_credit_limit, max_daily_compiles
        FROM roles WHERE slug = ?`
     )
     .get(lookupSlug) as
     | {
+        slug: string;
         max_gadgets: number;
         initial_bonus_credits: number;
         hourly_credit_limit: number;
@@ -229,9 +262,10 @@ export function getRolePermissions(sqlite: DatabaseSync, rawRole: string | null 
       }
     | undefined;
 
+  const effectiveSlug = roleRow ? lookupSlug : 'guest';
   const permRows = sqlite
     .prepare(`SELECT permission_key, allowed FROM role_permissions WHERE role_slug = ?`)
-    .all(lookupSlug) as Array<{ permission_key: string; allowed: number }>;
+    .all(effectiveSlug) as Array<{ permission_key: string; allowed: number }>;
 
   const map = new Map<string, boolean>();
   for (const p of permRows) {
@@ -239,12 +273,13 @@ export function getRolePermissions(sqlite: DatabaseSync, rawRole: string | null 
   }
 
   return {
-    role,
+    role: roleRow ? normalized : 'guest',
     can_run_local_nano: map.get('can_run_local_nano') ?? true,
     can_install_store_apps: map.get('can_install_store_apps') ?? true,
     can_compile: map.get('can_compile') ?? false,
     can_publish_store: map.get('can_publish_store') ?? false,
     can_use_carbon_models: map.get('can_use_carbon_models') ?? false,
+    can_access_admin: map.get('can_access_admin') ?? false,
     max_gadgets: Number(roleRow?.max_gadgets ?? 8),
     initial_bonus_credits: Number(roleRow?.initial_bonus_credits ?? 0),
     hourly_credit_limit: Number(roleRow?.hourly_credit_limit ?? 0),

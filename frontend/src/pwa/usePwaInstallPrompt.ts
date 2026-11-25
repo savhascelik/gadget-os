@@ -59,7 +59,7 @@ function upsertHeadMeta(name: string, content: string): () => void {
   };
 }
 
-function upsertHeadLink(rel: string, href: string): () => void {
+function upsertHeadLink(rel: string, href: string, crossOrigin?: string): () => void {
   let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
   const created = !el;
   const prev = el?.getAttribute('href') ?? null;
@@ -69,6 +69,7 @@ function upsertHeadLink(rel: string, href: string): () => void {
     el.setAttribute('data-gadget-pwa', 'true');
     document.head.appendChild(el);
   }
+  if (crossOrigin) el.setAttribute('crossorigin', crossOrigin);
   el.setAttribute('href', href);
   return () => {
     if (created && el?.parentNode) el.parentNode.removeChild(el);
@@ -76,9 +77,36 @@ function upsertHeadLink(rel: string, href: string): () => void {
   };
 }
 
+export function buildManifestHrefForApi(apiBaseUrl: string, encodedSlug: string, pageOrigin?: string): {
+  href: string;
+  isCrossOrigin: boolean;
+} {
+  const baseHref = `${apiBaseUrl}/pwa/${encodedSlug}/manifest.webmanifest`;
+  if (!/^https?:\/\//i.test(apiBaseUrl) || !pageOrigin) {
+    return { href: baseHref, isCrossOrigin: false };
+  }
+  try {
+    const apiOrigin = new URL(apiBaseUrl).origin;
+    if (apiOrigin !== pageOrigin) {
+      return {
+        href: `${baseHref}?origin=${encodeURIComponent(pageOrigin)}`,
+        isCrossOrigin: true,
+      };
+    }
+  } catch {
+    // Keep same-origin relative fallback
+  }
+  return { href: baseHref, isCrossOrigin: false };
+}
+
 export function usePwaInstallPrompt(slug: string): PwaInstallState {
   const encodedSlug = encodeURIComponent(slug);
-  const manifestHref = `${env.apiBaseUrl}/pwa/${encodedSlug}/manifest.webmanifest`;
+  const pageOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { href: manifestHref, isCrossOrigin } = buildManifestHrefForApi(
+    env.apiBaseUrl,
+    encodedSlug,
+    pageOrigin
+  );
   const appleTouchIconHref = `${env.apiBaseUrl}/pwa/${encodedSlug}/icon-192.png`;
 
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -96,7 +124,7 @@ export function usePwaInstallPrompt(slug: string): PwaInstallState {
     if (typeof document === 'undefined') return;
 
     const cleanups = [
-      upsertHeadLink('manifest', manifestHref),
+      upsertHeadLink('manifest', manifestHref, isCrossOrigin ? 'use-credentials' : undefined),
       upsertHeadLink('apple-touch-icon', appleTouchIconHref),
       upsertHeadMeta('theme-color', '#10B981'),
       upsertHeadMeta('apple-mobile-web-app-capable', 'yes'),
@@ -110,7 +138,7 @@ export function usePwaInstallPrompt(slug: string): PwaInstallState {
     return () => {
       for (const fn of cleanups) fn();
     };
-  }, [appleTouchIconHref, manifestHref]);
+  }, [appleTouchIconHref, isCrossOrigin, manifestHref]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

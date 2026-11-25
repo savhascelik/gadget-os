@@ -17,11 +17,12 @@ import {
   checkIpRegistrationCap,
   recordFailedJudgeCodeAttempt,
 } from '../services/fraudService.js';
-import { getRolePermissions } from '../services/rbacService.js';
+import { getRoleDisplayName, getRolePermissions } from '../services/rbacService.js';
 import type { UserRecord } from '../types.js';
 import {
   authenticateAccountWithLockout,
   buildAuthSessionBundle,
+  consumeInviteCodeUse,
   deriveCleanUsername,
   executeLegacyClaim,
   rowToUserRecord,
@@ -69,27 +70,57 @@ export function createAuthRoutes(db: AppDatabase, cfg: BackendEnv) {
       (typeof body.existingToken === 'string' && body.existingToken.trim()) || c.get('rawToken');
     const candidateUser = resolveSessionUser(db, candidateToken, cfg.jwtSecret);
 
-    if (candidateUser && candidateToken && candidateUser.role === 'guest' && !candidateUser.email) {
-      const vipName = `Judge VIP #${candidateUser.id.slice(-4).toUpperCase()}`;
+    if (candidateUser && candidateToken) {
+      const priorInviteGrant = db.sqlite
+        .prepare(
+          `SELECT id FROM credit_transactions
+           WHERE user_id = ? AND kind = 'bonus_grant' AND LOWER(description) LIKE '%invite%' LIMIT 1`
+        )
+        .get(candidateUser.id);
+
+      if (candidateUser.role === check.roleSlug || Boolean(priorInviteGrant)) {
+        return c.json({
+          upgraded: false,
+          alreadyActive: true,
+          token: candidateToken,
+          ...buildAuthSessionBundle(db, cfg, candidateUser),
+        });
+      }
+
+      const targetPerms = getRolePermissions(db.sqlite, check.roleSlug);
+      const roleTitle = getRoleDisplayName(db.sqlite, check.roleSlug);
+      const nextDisplay = candidateUser.email
+        ? candidateUser.displayName
+        : `${roleTitle} #${candidateUser.id.slice(-4).toUpperCase()}`;
+      const nextAvatar = targetPerms.can_use_carbon_models ? '#F59E0B' : candidateUser.avatarColor;
+
+      consumeInviteCodeUse(db, check.codeHash);
       db.sqlite
         .prepare(
-          `UPDATE users SET role = 'judge', display_name = ?, avatar_color = '#F59E0B', last_login_ip = ? WHERE id = ?`
+          `UPDATE users SET role = ?, display_name = ?, avatar_color = ?, last_login_ip = ? WHERE id = ?`
         )
-        .run(vipName, clientIp, candidateUser.id);
-      grantCredits(db.sqlite, candidateUser.id, check.bonusCredits, 'bonus', 'Judge VIP invite grant');
+        .run(check.roleSlug, nextDisplay, nextAvatar, clientIp, candidateUser.id);
+      grantCredits(
+        db.sqlite,
+        candidateUser.id,
+        check.bonusCredits,
+        'bonus',
+        `${roleTitle} invite grant`
+      );
       const upgradedUser: UserRecord = {
         ...candidateUser,
-        role: 'judge',
-        displayName: vipName,
-        avatarColor: '#F59E0B',
+        role: check.roleSlug,
+        displayName: nextDisplay,
+        avatarColor: nextAvatar,
       };
       return c.json({ upgraded: true, token: candidateToken, ...buildAuthSessionBundle(db, cfg, upgradedUser) });
     }
 
+    consumeInviteCodeUse(db, check.codeHash);
     const { user, token } = createGuestUserAndSession(
       db,
       cfg.jwtSecret,
-      'judge',
+      check.roleSlug,
       undefined,
       check.bonusCredits,
       clientIp
@@ -156,7 +187,12 @@ export function createAuthRoutes(db: AppDatabase, cfg: BackendEnv) {
 
     const currentUser = c.get('user');
     const currentToken = c.get('rawToken');
-    if (currentUser && currentToken && currentUser.role === 'guest' && !currentUser.email) {
+    const isUnclaimedSession =
+      Boolean(currentUser && currentToken) &&
+      !currentUser!.email &&
+      !currentUser!.username &&
+      !getRolePermissions(db.sqlite, currentUser!.role).can_compile;
+    if (isUnclaimedSession && currentUser && currentToken) {
       db.sqlite
         .prepare(
           `UPDATE users SET username = ?, email = ?, normalized_email = ?, password_hash = ?, password_salt = ?,

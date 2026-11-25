@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Context, Next } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AppDatabase } from '../db/database.js';
+import { getRolePermissions } from '../services/rbacService.js';
 import type { UserRecord } from '../types.js';
 import {
   type AuthVariables,
@@ -75,7 +76,7 @@ export function resolveAdminRequest(
   const bearerToken = extractBearerToken(c.req.header('Authorization'));
   if (bearerToken) {
     const { user, suspended } = resolveSessionUserDetailed(db, bearerToken, jwtSecret);
-    if (suspended || !user || user.role !== 'admin') {
+    if (suspended || !user || !getRolePermissions(db.sqlite, user.role).can_access_admin) {
       return { ok: false, reason: 'ADMIN_FORBIDDEN' };
     }
     return { ok: true, user, rawToken: bearerToken, via: 'bearer' };
@@ -87,7 +88,7 @@ export function resolveAdminRequest(
   }
 
   const { user, suspended } = resolveSessionUserDetailed(db, cookieToken, jwtSecret);
-  if (suspended || !user || user.role !== 'admin') {
+  if (suspended || !user || !getRolePermissions(db.sqlite, user.role).can_access_admin) {
     return { ok: false, reason: 'ADMIN_FORBIDDEN' };
   }
 
