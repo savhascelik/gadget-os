@@ -1,6 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Cpu } from 'lucide-react';
-import type { DesktopGadgetRecord, WindowLayoutState } from '../api/backendClient';
+import {
+  saveOfflinePwaGadgetCache,
+  type DesktopGadgetRecord,
+  type WindowLayoutState,
+} from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
 import {
@@ -110,12 +114,9 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
   );
 
   const handleOpenPwa = () => {
+    saveOfflinePwaGadgetCache(record.slug, record);
     if (onOpenStandalonePwa) return onOpenStandalonePwa(record.slug);
     window.open(`${window.location.origin}/app/${encodeURIComponent(record.slug)}`, '_blank', 'noopener,noreferrer');
-  };
-
-  const handlePopOut = () => {
-    window.open(`${window.location.origin}/?window=${encodeURIComponent(record.slug)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleShare = async () => {
@@ -195,7 +196,6 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
         onPointerDown={handleTitleBarPointerDown}
         onSelectBusSource={(src) => onChangePinnedBusSource?.(record.id, src)}
         onOpenPwa={handleOpenPwa}
-        onPopOut={handlePopOut}
         onShare={handleShare}
         onUpdateWindow={onUpdateWindow}
       />

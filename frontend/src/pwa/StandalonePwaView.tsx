@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { isDirectChromeNanoAvailable, probeLocalNanoAvailability } from '../ai/hybridEngine';
 import {
@@ -9,13 +9,17 @@ import {
   type DesktopGadgetRecord,
 } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
+import { useGadgetInbox } from '../desktop/hooks/useGadgetInbox';
+import { WindowInboxDrawer } from '../desktop/window/WindowInboxDrawer';
 import { DEFAULT_GADGETS, findDefaultGadgetBySlugOrId } from '../gadgets';
 import type { UiDictionary } from '../i18n/en';
 import {
   GadgetSandboxHost,
   globalMeshBus,
   globalToolRegistry,
+  type GadgetSandboxHandle,
   type GadgetSandboxHostProps,
+  type MeshEventMeta,
   type OsMeshBus,
   type SandboxActivityState,
   type ToolRegistry,
@@ -57,6 +61,7 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
   slug,
   theme,
   onToggleTheme,
+  cfg,
   dict,
   meshBus = globalMeshBus,
   toolRegistry = globalToolRegistry,
@@ -65,15 +70,31 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
   masterExecutor,
 }) => {
   const isLight = theme === 'light';
+  const sandboxRef = useRef<GadgetSandboxHandle | null>(null);
   const initialRecord = useMemo(() => resolveInitialLocalRecord(slug), [slug]);
   const [record, setRecord] = useState<DesktopGadgetRecord | null>(initialRecord);
   const [loading, setLoading] = useState<boolean>(!initialRecord);
+  const [inboxOpen, setInboxOpen] = useState(false);
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
   const [localNanoReady, setLocalNanoReady] = useState<boolean>(() =>
     isDirectChromeNanoAvailable()
   );
 
   const pwaInstall = usePwaInstallPrompt(slug);
+  const fallbackInboxRecord = useMemo(
+    () => record ?? wrapDefaultGadgetsForDesktop([DEFAULT_GADGETS[0]], 'system')[0],
+    [record]
+  );
+  const handleDeliverToSandbox = useCallback((adaptedData: Record<string, unknown>, meta: MeshEventMeta) => {
+    sandboxRef.current?.deliverInboxPayload(adaptedData, meta);
+  }, []);
+  const inbox = useGadgetInbox({
+    record: fallbackInboxRecord,
+    meshBus,
+    cfg,
+    onDeliverToSandbox: handleDeliverToSandbox,
+    nanoExecutor,
+  });
 
   useEffect(() => {
     let active = true;
@@ -201,16 +222,39 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
         localNanoReady={localNanoReady}
         hybridBadgeLabel={hybridBadgeLabel}
         pwaInstall={pwaInstall}
+        inboxOpen={inboxOpen}
+        inboxUnreadCount={inbox.pendingCount}
+        onToggleInbox={() => setInboxOpen((prev) => !prev)}
         onToggleTheme={onToggleTheme}
         onOpenStudio={onOpenStudio}
       />
 
+      {inboxOpen && (
+        <WindowInboxDrawer
+          record={record}
+          installedGadgets={readOfflineGadgets() ?? []}
+          theme={theme}
+          items={inbox.items}
+          effectiveSchema={inbox.effectiveSchema}
+          autoProcess={inbox.autoProcess}
+          pendingCount={inbox.pendingCount}
+          onToggleAutoProcess={inbox.setAutoProcess}
+          onAcceptItem={inbox.acceptItem}
+          onAcceptAll={inbox.acceptAll}
+          onDismissItem={inbox.dismissItem}
+          onClearResolved={inbox.clearResolved}
+          onSendOutbox={inbox.sendOutboxMessage}
+        />
+      )}
+
       <main className="relative min-h-0 flex-1">
         <GadgetSandboxHost
+          ref={sandboxRef}
           gadget={record.spec}
           theme={theme}
           meshBus={meshBus}
           toolRegistry={toolRegistry}
+          interceptCrossGadgetBusToInbox
           onActivityChange={setActivity}
           nanoExecutor={nanoExecutor}
           masterExecutor={masterExecutor}

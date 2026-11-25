@@ -3,6 +3,7 @@ import {
   Check,
   Cpu,
   Download,
+  Inbox,
   Layers,
   Moon,
   PlusSquare,
@@ -27,6 +28,9 @@ export interface StandalonePwaHeaderProps {
   localNanoReady: boolean;
   hybridBadgeLabel: string;
   pwaInstall: PwaInstallState;
+  inboxOpen?: boolean;
+  inboxUnreadCount?: number;
+  onToggleInbox?: () => void;
   onToggleTheme: () => void;
   onOpenStudio: () => void;
 }
@@ -38,6 +42,9 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
   localNanoReady,
   hybridBadgeLabel,
   pwaInstall,
+  inboxOpen = false,
+  inboxUnreadCount = 0,
+  onToggleInbox,
   onToggleTheme,
   onOpenStudio,
 }) => {
@@ -113,6 +120,32 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
             <Cpu size={11} strokeWidth={1.5} />
             <span>{hybridBadgeLabel}</span>
           </span>
+
+          {onToggleInbox && (
+            <button
+              type="button"
+              data-testid={`pwa-inbox-btn-${record.slug}`}
+              aria-expanded={inboxOpen}
+              onClick={onToggleInbox}
+              className={`inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
+                inboxOpen || inboxUnreadCount > 0
+                  ? isLight
+                    ? 'border-emerald-600/45 bg-emerald-600/12 text-[#059669]'
+                    : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+                  : isLight
+                    ? 'border-slate-900/12 bg-white text-[#475569] hover:bg-slate-100'
+                    : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <Inbox size={12} strokeWidth={1.5} />
+              <span>Inbox</span>
+              {inboxUnreadCount > 0 && (
+                <span className="rounded-full bg-emerald-400 px-1.5 font-mono text-[10px] font-semibold text-[#091510]">
+                  {inboxUnreadCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {pwaInstall.isStandalone || pwaInstall.isInstalled ? (
             <span

@@ -7,7 +7,6 @@ import {
   Minus,
   Share2,
   Sliders,
-  Smartphone,
   X,
 } from 'lucide-react';
 import type { DesktopGadgetRecord, WindowLayoutState } from '../../api/backendClient';
@@ -34,7 +33,6 @@ export interface WindowTitleBarProps {
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
   onSelectBusSource: (sourceGadgetId: string | null) => void;
   onOpenPwa: () => void;
-  onPopOut: () => void;
   onShare: () => void;
   onUpdateWindow: (id: string, patch: Partial<WindowLayoutState>) => void;
 }
@@ -55,7 +53,6 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
   onPointerDown,
   onSelectBusSource,
   onOpenPwa,
-  onPopOut,
   onShare,
   onUpdateWindow,
 }) => {
@@ -173,24 +170,13 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
         <button
           type="button"
           data-testid={`window-pwa-btn-${record.slug}`}
-          title="Open Installable Standalone App (PWA)"
+          title="Open in Standalone Tab or Install as App (PWA)"
           aria-label="Open Standalone App (PWA)"
           onClick={onOpenPwa}
           className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${actionBtnClasses}`}
         >
-          <Smartphone size={12} strokeWidth={1.5} />
-          <span className="hidden lg:inline">App (PWA)</span>
-        </button>
-
-        <button
-          type="button"
-          title={dict.windowChrome.popOutTab}
-          aria-label={dict.windowChrome.popOutTab}
-          onClick={onPopOut}
-          className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${actionBtnClasses}`}
-        >
           <ExternalLink size={12} strokeWidth={1.5} />
-          <span className="hidden lg:inline">Pop Out</span>
+          <span className="hidden lg:inline">Open App</span>
         </button>
 
         <button
