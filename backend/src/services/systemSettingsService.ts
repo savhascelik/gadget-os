@@ -43,6 +43,18 @@ export function seedSystemSettings(sqlite: DatabaseSync, cfg: BackendEnv): void 
       valueType: 'number',
       groupName: 'economy',
     },
+    {
+      key: 'max_daily_server_ai_calls',
+      value: String(Number.parseInt(process.env.MAX_DAILY_SERVER_AI_CALLS ?? '300', 10) || 300),
+      valueType: 'number',
+      groupName: 'economy',
+    },
+    {
+      key: 'max_daily_server_credits',
+      value: String(Number.parseFloat(process.env.MAX_DAILY_SERVER_CREDITS ?? '2000') || 2000),
+      valueType: 'number',
+      groupName: 'economy',
+    },
   ];
 
   const now = new Date().toISOString();

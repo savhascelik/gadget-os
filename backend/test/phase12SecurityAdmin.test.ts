@@ -384,6 +384,7 @@ describe('Phase 12 — Security Hardening, Anti-Fraud, Rate Limiter, Firebase AI
         firebaseProjectId: 'gadget-os-demo',
         firebaseAppId: '1:123456:web:abcdef',
         firebaseAppCheckDebugToken: 'debug-tok-local-test',
+        judgeInviteCode: 'FB-JUDGE-CODE',
         signupBonusCredits: 50,
       },
       undefined,
@@ -474,6 +475,32 @@ describe('Phase 12 — Security Hardening, Anti-Fraud, Rate Limiter, Firebase AI
     });
     expect(res2.status).toBe(429);
     expect((await res2.json()).code).toBe('CREDIT_LIMIT_EXCEEDED');
+
+    // Global server-wide daily cap (MAX_DAILY_SERVER_AI_CALLS = 1) blocks even a brand-new Judge VIP!
+    fbInstance.db.sqlite
+      .prepare(`UPDATE system_settings SET value = '1' WHERE key = 'max_daily_server_ai_calls'`)
+      .run();
+    const vipJudge = await (
+      await fbInstance.app.request('/api/v1/auth/judge-invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.41' },
+        body: JSON.stringify({ code: 'FB-JUDGE-CODE' }),
+      })
+    ).json();
+    const blockedByGlobalCap = await fbInstance.app.request('/api/v1/ai/cloud', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${vipJudge.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        taskType: 'compile_gadget',
+        modelId: 'gemini-3.8-flash',
+        prompt: 'Blocked by global daily server AI cap',
+      }),
+    });
+    expect(blockedByGlobalCap.status).toBe(429);
+    expect((await blockedByGlobalCap.json()).code).toBe('GLOBAL_DAILY_BUDGET_REACHED');
 
     fbInstance.db.close();
   });

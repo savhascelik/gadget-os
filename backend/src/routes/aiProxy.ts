@@ -20,6 +20,7 @@ import {
 } from '../services/creditService.js';
 import { checkUserCreditVelocity } from '../services/fraudService.js';
 import { getRolePermissions } from '../services/rbacService.js';
+import { getSettingFloat, getSettingInt } from '../services/systemSettingsService.js';
 
 type CloudTaskType = 'compile_gadget' | 'master_task' | 'code_mode' | 'generate_svg_icon';
 
@@ -104,6 +105,29 @@ export function createAiProxyRoutes(
           code: 'CARBON_PERMISSION_REQUIRED',
         },
         403
+      );
+    }
+
+    const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const globalUsage = db.sqlite
+      .prepare(
+        `SELECT COUNT(*) AS calls, COALESCE(SUM(credits_charged), 0) AS spent
+         FROM ai_usage_logs
+         WHERE source = 'server_cloud' AND created_at >= ?`
+      )
+      .get(since24h) as { calls: number; spent: number };
+    const maxDailyCalls = getSettingInt(db.sqlite, 'max_daily_server_ai_calls', 300, 1);
+    const maxDailyCredits = getSettingFloat(db.sqlite, 'max_daily_server_credits', 2000, 1);
+    if (
+      Number(globalUsage.calls || 0) >= maxDailyCalls ||
+      Number(globalUsage.spent || 0) + modelRow.min_charge > maxDailyCredits + 1e-9
+    ) {
+      return c.json(
+        {
+          error: 'Daily global server AI budget reached. Local Gemini Nano ($0.00) remains active.',
+          code: 'GLOBAL_DAILY_BUDGET_REACHED',
+        },
+        429
       );
     }
 

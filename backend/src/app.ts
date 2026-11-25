@@ -44,7 +44,11 @@ export function createApp(
         if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin)) {
           return requestOrigin;
         }
-        return requestOrigin === cfg.corsOrigin ? requestOrigin : cfg.corsOrigin;
+        const allowedList = cfg.corsOrigin
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean);
+        return allowedList.includes(requestOrigin) ? requestOrigin : (allowedList[0] ?? cfg.corsOrigin);
       },
       allowHeaders: ['Content-Type', 'Authorization', 'X-Admin-CSRF'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
