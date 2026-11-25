@@ -132,21 +132,34 @@ export function createPwaRoutes(db: AppDatabase, cfg: BackendEnv) {
       start_url: `/app/${encodedSlug}`,
       scope: `/app/${encodedSlug}`,
       display: 'standalone',
+      display_override: ['window-controls-overlay', 'standalone'],
       orientation: 'any',
       background_color: '#0B0D11',
-      theme_color: '#10B981',
+      theme_color: '#0B0D11',
       icons: [
         {
           src: `/api/v1/pwa/${encodedSlug}/icon-192.png`,
           sizes: '192x192',
           type: 'image/png',
-          purpose: 'any maskable',
+          purpose: 'any',
+        },
+        {
+          src: `/api/v1/pwa/${encodedSlug}/icon-192.png`,
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'maskable',
         },
         {
           src: `/api/v1/pwa/${encodedSlug}/icon-512.png`,
           sizes: '512x512',
           type: 'image/png',
-          purpose: 'any maskable',
+          purpose: 'any',
+        },
+        {
+          src: `/api/v1/pwa/${encodedSlug}/icon-512.png`,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
         },
       ],
     };

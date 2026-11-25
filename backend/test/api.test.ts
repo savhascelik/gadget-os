@@ -443,7 +443,14 @@ describe('Backend /api/v1 Endpoints', () => {
     expect(manifest.start_url).toBe(`/app/${created.slug}`);
     expect(manifest.scope).toBe(`/app/${created.slug}`);
     expect(manifest.display).toBe('standalone');
-    expect(manifest.icons).toHaveLength(2);
+    expect(manifest.display_override).toEqual(['window-controls-overlay', 'standalone']);
+    expect(manifest.icons).toHaveLength(4);
+    expect(manifest.icons.map((i: { purpose: string }) => i.purpose)).toEqual([
+      'any',
+      'maskable',
+      'any',
+      'maskable',
+    ]);
 
     const fallbackManifestRes = await app.request('/api/v1/pwa/receipt-splitter/manifest.webmanifest');
     expect(fallbackManifestRes.status).toBe(200);

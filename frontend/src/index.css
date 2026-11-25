@@ -63,3 +63,20 @@ html[data-theme="light"] .os-desktop-canvas {
     linear-gradient(to bottom, rgba(15, 23, 42, 0.042) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
 }
+
+.os-pwa-wco-header {
+  padding-left: calc(env(titlebar-area-x, 0px) + 12px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+  min-height: max(40px, env(titlebar-area-height, 40px));
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.os-pwa-wco-header button,
+.os-pwa-wco-header a,
+.os-pwa-wco-header input,
+.os-pwa-wco-header select,
+.os-pwa-wco-header [role="dialog"] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}

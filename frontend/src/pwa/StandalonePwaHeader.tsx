@@ -54,7 +54,7 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
   return (
     <>
       <header
-        className={`relative z-30 flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3 ${
+        className={`os-pwa-wco-header relative z-30 flex shrink-0 select-none items-center justify-between gap-2 border-b ${
           isLight ? 'border-slate-900/[0.09] bg-slate-50/95' : 'border-white/[0.08] bg-[#12141A]/95'
         }`}
       >
