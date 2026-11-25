@@ -20,7 +20,6 @@ export type CloudBridgeTaskType =
 export interface HybridCloudGenerationRequest {
   taskType: CloudBridgeTaskType;
   prompt: string;
-  modelIdOverride?: string;
   systemInstruction?: string;
   responseJsonSchema?: Record<string, unknown>;
   inlineImage?: { mimeType: string; data: string };
@@ -90,17 +89,17 @@ function normalizeBackendCloudError(err: unknown, cfg: FrontendEnv): Error {
 
   if (!status && !isFirebaseConfigured(cfg)) {
     return new CloudCredentialsRequiredError(
-      'Backend Cloud AI gateway (/api/v1/ai/cloud) is unreachable in offline mode.'
+      'Backend Cloud AI job queue (/api/v1/ai/jobs) is unreachable in offline mode.'
     );
   }
 
   if (status) {
-    return buildCloudGateError(status, code, rawMessage || 'Backend Cloud AI request failed.');
+    return buildCloudGateError(status, code, rawMessage || 'Backend Cloud AI job failed.');
   }
 
   return err instanceof Error
     ? err
-    : new Error('Backend Cloud AI gateway (/api/v1/ai/cloud) is currently unreachable.');
+    : new Error('Backend Cloud AI job queue (/api/v1/ai/jobs) is currently unreachable.');
 }
 
 export async function executeHybridCloudGeneration(
@@ -118,11 +117,10 @@ export async function executeHybridCloudGeneration(
     return { text: result.response.text(), modelUsed: usedModel };
   }
 
-  // Mandatory Backend Cloud Gate: ZERO client-side Firebase AI bypass
+  // Mandatory Backend Job Queue: model is strictly assigned by user role on backend
   try {
     const serverRes = await callServerCloudAi({
       taskType: req.taskType,
-      modelId: req.modelIdOverride ?? cfg.architectModel,
       systemInstruction: req.systemInstruction,
       prompt: req.prompt,
       responseJsonSchema: req.responseJsonSchema,

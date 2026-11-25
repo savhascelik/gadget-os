@@ -32,6 +32,8 @@ interface RoleSeedSpec {
   hourlyCreditLimit: number;
   dailyCreditLimit: number;
   maxDailyCompiles: number;
+  architectModelId: string;
+  fallbackModelId: string;
   permissions: Record<PermissionKey, boolean>;
 }
 
@@ -46,8 +48,7 @@ export function roleExists(sqlite: DatabaseSync, rawSlug: string | null | undefi
   if (!rawSlug || typeof rawSlug !== 'string') return false;
   const cleaned = rawSlug.trim().toLowerCase();
   if (!ROLE_SLUG_REGEX.test(cleaned)) return false;
-  const row = sqlite.prepare(`SELECT slug FROM roles WHERE slug = ?`).get(cleaned);
-  return Boolean(row);
+  return Boolean(sqlite.prepare(`SELECT slug FROM roles WHERE slug = ?`).get(cleaned));
 }
 
 export function getRoleDisplayName(sqlite: DatabaseSync, rawRole: string | null | undefined): string {
@@ -61,6 +62,10 @@ export function getRoleDisplayName(sqlite: DatabaseSync, rawRole: string | null 
 }
 
 export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): void {
+  const defaultArch = cfg.architectModel || 'gemini-3.8-flash';
+  const defaultFb = cfg.fallbackModel || 'gemini-3.5-flash-lite';
+  const judgeArch = cfg.carbonApiKey ? 'carbon-architect' : defaultArch;
+
   const specs: RoleSeedSpec[] = [
     {
       slug: 'guest',
@@ -70,6 +75,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       hourlyCreditLimit: 0,
       dailyCreditLimit: 0,
       maxDailyCompiles: 0,
+      architectModelId: defaultArch,
+      fallbackModelId: defaultFb,
       permissions: {
         can_run_local_nano: true,
         can_install_store_apps: true,
@@ -87,6 +94,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       hourlyCreditLimit: 120,
       dailyCreditLimit: 250,
       maxDailyCompiles: 15,
+      architectModelId: defaultArch,
+      fallbackModelId: defaultFb,
       permissions: {
         can_run_local_nano: true,
         can_install_store_apps: true,
@@ -104,6 +113,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       hourlyCreditLimit: 120,
       dailyCreditLimit: 250,
       maxDailyCompiles: 15,
+      architectModelId: defaultArch,
+      fallbackModelId: defaultFb,
       permissions: {
         can_run_local_nano: true,
         can_install_store_apps: true,
@@ -121,6 +132,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       hourlyCreditLimit: 250,
       dailyCreditLimit: 1000,
       maxDailyCompiles: 60,
+      architectModelId: defaultArch,
+      fallbackModelId: defaultFb,
       permissions: {
         can_run_local_nano: true,
         can_install_store_apps: true,
@@ -138,6 +151,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       hourlyCreditLimit: 500,
       dailyCreditLimit: 2500,
       maxDailyCompiles: 100,
+      architectModelId: judgeArch,
+      fallbackModelId: defaultFb,
       permissions: {
         can_run_local_nano: true,
         can_install_store_apps: true,
@@ -155,6 +170,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       hourlyCreditLimit: -1,
       dailyCreditLimit: -1,
       maxDailyCompiles: -1,
+      architectModelId: defaultArch,
+      fallbackModelId: defaultFb,
       permissions: {
         can_run_local_nano: true,
         can_install_store_apps: true,
@@ -170,66 +187,47 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
     .prepare(`SELECT value FROM system_settings WHERE key = 'schema_phase12_roles_v1'`)
     .get() as { value: string } | undefined;
   const existingCount = sqlite.prepare(`SELECT COUNT(*) AS cnt FROM roles`).get() as { cnt: number };
+  const isLegacyUpgrade = !migratedFlag && Number(existingCount.cnt) > 0;
 
-  if (!migratedFlag && Number(existingCount.cnt) > 0) {
-    const forceUpdateRole = sqlite.prepare(`
-      INSERT INTO roles (
-        slug, display_name, max_gadgets, initial_bonus_credits,
-        hourly_credit_limit, daily_credit_limit, max_daily_compiles
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(slug) DO UPDATE SET
-        display_name = excluded.display_name,
-        max_gadgets = excluded.max_gadgets,
-        initial_bonus_credits = excluded.initial_bonus_credits,
-        hourly_credit_limit = excluded.hourly_credit_limit,
-        daily_credit_limit = excluded.daily_credit_limit,
-        max_daily_compiles = excluded.max_daily_compiles
-    `);
-    const forceUpdatePerm = sqlite.prepare(`
-      INSERT INTO role_permissions (role_slug, permission_key, allowed)
-      VALUES (?, ?, ?)
-      ON CONFLICT(role_slug, permission_key) DO UPDATE SET allowed = excluded.allowed
-    `);
-    for (const spec of specs) {
-      forceUpdateRole.run(
-        spec.slug,
-        spec.displayName,
-        spec.maxGadgets,
-        spec.initialBonusCredits,
-        spec.hourlyCreditLimit,
-        spec.dailyCreditLimit,
-        spec.maxDailyCompiles
-      );
-      for (const [key, allowed] of Object.entries(spec.permissions)) {
-        forceUpdatePerm.run(spec.slug, key, allowed ? 1 : 0);
-      }
-    }
-  } else {
-    const insertRole = sqlite.prepare(`
-      INSERT INTO roles (
-        slug, display_name, max_gadgets, initial_bonus_credits,
-        hourly_credit_limit, daily_credit_limit, max_daily_compiles
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(slug) DO NOTHING
-    `);
-    const insertPerm = sqlite.prepare(`
-      INSERT INTO role_permissions (role_slug, permission_key, allowed)
-      VALUES (?, ?, ?)
-      ON CONFLICT(role_slug, permission_key) DO NOTHING
-    `);
-    for (const spec of specs) {
-      insertRole.run(
-        spec.slug,
-        spec.displayName,
-        spec.maxGadgets,
-        spec.initialBonusCredits,
-        spec.hourlyCreditLimit,
-        spec.dailyCreditLimit,
-        spec.maxDailyCompiles
-      );
-      for (const [key, allowed] of Object.entries(spec.permissions)) {
-        insertPerm.run(spec.slug, key, allowed ? 1 : 0);
-      }
+  const upsertRole = sqlite.prepare(
+    isLegacyUpgrade
+      ? `INSERT INTO roles (
+          slug, display_name, max_gadgets, initial_bonus_credits,
+          hourly_credit_limit, daily_credit_limit, max_daily_compiles, architect_model_id, fallback_model_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO UPDATE SET
+          display_name = excluded.display_name, max_gadgets = excluded.max_gadgets,
+          initial_bonus_credits = excluded.initial_bonus_credits,
+          hourly_credit_limit = excluded.hourly_credit_limit, daily_credit_limit = excluded.daily_credit_limit,
+          max_daily_compiles = excluded.max_daily_compiles`
+      : `INSERT INTO roles (
+          slug, display_name, max_gadgets, initial_bonus_credits,
+          hourly_credit_limit, daily_credit_limit, max_daily_compiles, architect_model_id, fallback_model_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO NOTHING`
+  );
+  const upsertPerm = sqlite.prepare(
+    isLegacyUpgrade
+      ? `INSERT INTO role_permissions (role_slug, permission_key, allowed) VALUES (?, ?, ?)
+         ON CONFLICT(role_slug, permission_key) DO UPDATE SET allowed = excluded.allowed`
+      : `INSERT INTO role_permissions (role_slug, permission_key, allowed) VALUES (?, ?, ?)
+         ON CONFLICT(role_slug, permission_key) DO NOTHING`
+  );
+
+  for (const spec of specs) {
+    upsertRole.run(
+      spec.slug,
+      spec.displayName,
+      spec.maxGadgets,
+      spec.initialBonusCredits,
+      spec.hourlyCreditLimit,
+      spec.dailyCreditLimit,
+      spec.maxDailyCompiles,
+      spec.architectModelId,
+      spec.fallbackModelId
+    );
+    for (const [key, allowed] of Object.entries(spec.permissions)) {
+      upsertPerm.run(spec.slug, key, allowed ? 1 : 0);
     }
   }
 
@@ -248,7 +246,8 @@ export function getRolePermissions(sqlite: DatabaseSync, rawRole: string | null 
 
   const roleRow = sqlite
     .prepare(
-      `SELECT slug, max_gadgets, initial_bonus_credits, hourly_credit_limit, daily_credit_limit, max_daily_compiles
+      `SELECT slug, max_gadgets, initial_bonus_credits, hourly_credit_limit,
+              daily_credit_limit, max_daily_compiles, architect_model_id, fallback_model_id
        FROM roles WHERE slug = ?`
     )
     .get(lookupSlug) as
@@ -259,6 +258,8 @@ export function getRolePermissions(sqlite: DatabaseSync, rawRole: string | null 
         hourly_credit_limit: number;
         daily_credit_limit: number;
         max_daily_compiles: number;
+        architect_model_id: string | null;
+        fallback_model_id: string | null;
       }
     | undefined;
 
@@ -280,6 +281,8 @@ export function getRolePermissions(sqlite: DatabaseSync, rawRole: string | null 
     can_publish_store: map.get('can_publish_store') ?? false,
     can_use_carbon_models: map.get('can_use_carbon_models') ?? false,
     can_access_admin: map.get('can_access_admin') ?? false,
+    architect_model_id: roleRow?.architect_model_id || 'gemini-3.8-flash',
+    fallback_model_id: roleRow?.fallback_model_id || 'gemini-3.5-flash-lite',
     max_gadgets: Number(roleRow?.max_gadgets ?? 8),
     initial_bonus_credits: Number(roleRow?.initial_bonus_credits ?? 0),
     hourly_credit_limit: Number(roleRow?.hourly_credit_limit ?? 0),

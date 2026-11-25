@@ -84,14 +84,11 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     const settingsDialog = await screen.findByRole('dialog', {
       name: /Workspace & Cloud AI Connection Settings/i,
     });
-    const modelSelect = within(settingsDialog).getByLabelText(
-      'Cloud Architect Model'
-    ) as HTMLSelectElement;
-    const carbonOpt = Array.from(modelSelect.options).find(
-      (opt) => opt.value === 'carbon-architect'
+    expect(within(settingsDialog).queryByLabelText('Cloud Architect Model')).toBeNull();
+    expect(within(settingsDialog).getByTestId('assigned-architect-model')).toHaveTextContent(
+      'carbon-architect'
     );
-    expect(carbonOpt).toBeDefined();
-    expect(carbonOpt?.disabled).toBe(false);
+    expect(within(settingsDialog).getByTestId('carbon-tier-unlocked')).toBeInTheDocument();
 
     meshBus.close();
   });

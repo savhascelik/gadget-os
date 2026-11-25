@@ -7,8 +7,7 @@ export function ensureColumn(
   definition: string
 ): void {
   const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  const exists = columns.some((col) => col.name === column);
-  if (!exists) {
+  if (!columns.some((col) => col.name === column)) {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }
@@ -24,14 +23,12 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       display_name TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       created_at TEXT NOT NULL,
       last_seen_at TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS gadgets (
       id TEXT PRIMARY KEY,
       owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -48,7 +45,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_gadgets_owner ON gadgets(owner_id);
     CREATE INDEX IF NOT EXISTS idx_gadgets_share_slug ON gadgets(share_slug);
 
@@ -59,7 +55,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       spec_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_gadget_versions_gadget ON gadget_versions(gadget_id);
     DELETE FROM gadget_versions
       WHERE id NOT IN (SELECT MAX(id) FROM gadget_versions GROUP BY gadget_id, version);
@@ -76,11 +71,9 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       day_utc TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_telemetry_user_day ON telemetry_events(user_id, event_type, day_utc);
   `);
 
-  // Phase 6 + Phase 12 idempotent column upgrades for live SQLite databases
   ensureColumn(sqlite, 'users', 'username', 'TEXT');
   ensureColumn(sqlite, 'users', 'avatar_color', "TEXT NOT NULL DEFAULT '#10B981'");
   ensureColumn(sqlite, 'users', 'settings_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -113,32 +106,22 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_gadgets_unlisted_token ON gadgets(unlisted_token);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_gadgets_store_slug ON gadgets(store_slug);
     CREATE INDEX IF NOT EXISTS idx_gadgets_visibility_cat ON gadgets(visibility, category);
+    UPDATE gadgets SET visibility = 'unlisted' WHERE is_shared = 1 AND visibility = 'private';
+    UPDATE gadgets SET unlisted_token = share_slug
+      WHERE visibility = 'unlisted' AND unlisted_token IS NULL AND share_slug IS NOT NULL;
 
-    UPDATE gadgets
-    SET visibility = 'unlisted'
-    WHERE is_shared = 1 AND visibility = 'private';
-
-    UPDATE gadgets
-    SET unlisted_token = share_slug
-    WHERE visibility = 'unlisted' AND unlisted_token IS NULL AND share_slug IS NOT NULL;
-  `);
-
-  // RBAC, Dual-Bucket Economy, AI Usage & Media tables
-  sqlite.exec(`
     CREATE TABLE IF NOT EXISTS roles (
       slug TEXT PRIMARY KEY,
       display_name TEXT NOT NULL,
       max_gadgets INTEGER NOT NULL DEFAULT 8,
       initial_bonus_credits REAL NOT NULL DEFAULT 0
     );
-
     CREATE TABLE IF NOT EXISTS role_permissions (
       role_slug TEXT NOT NULL REFERENCES roles(slug) ON DELETE CASCADE,
       permission_key TEXT NOT NULL,
       allowed INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (role_slug, permission_key)
     );
-
     CREATE TABLE IF NOT EXISTS magic_invite_codes (
       code_hash TEXT PRIMARY KEY,
       role_slug TEXT NOT NULL DEFAULT 'judge',
@@ -148,7 +131,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS credit_wallets (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       bonus_credits REAL NOT NULL DEFAULT 0,
@@ -158,7 +140,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       total_spent REAL NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS credit_transactions (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -171,7 +152,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       model_id TEXT,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_credit_tx_user ON credit_transactions(user_id, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS ai_models (
@@ -184,7 +164,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       requires_carbon_permission INTEGER NOT NULL DEFAULT 0,
       sort_order INTEGER NOT NULL DEFAULT 0
     );
-
     CREATE TABLE IF NOT EXISTS ai_usage_logs (
       id TEXT PRIMARY KEY,
       user_id TEXT,
@@ -198,7 +177,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       gadget_id TEXT,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_ai_usage_user ON ai_usage_logs(user_id, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS media_assets (
@@ -211,17 +189,35 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       file_name TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_media_owner ON media_assets(owner_id);
   `);
 
   ensureColumn(sqlite, 'roles', 'hourly_credit_limit', 'REAL NOT NULL DEFAULT -1');
   ensureColumn(sqlite, 'roles', 'daily_credit_limit', 'REAL NOT NULL DEFAULT -1');
   ensureColumn(sqlite, 'roles', 'max_daily_compiles', 'INTEGER NOT NULL DEFAULT 20');
+  ensureColumn(sqlite, 'roles', 'architect_model_id', "TEXT NOT NULL DEFAULT 'gemini-3.8-flash'");
+  ensureColumn(sqlite, 'roles', 'fallback_model_id', "TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite'");
   ensureColumn(sqlite, 'ai_models', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
 
-  // Phase 12 Security, Anti-Fraud, Store Deduplication & Admin Audit tables
   sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS ai_jobs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role_slug TEXT NOT NULL,
+      task_type TEXT NOT NULL,
+      assigned_model_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      stage_message TEXT NOT NULL DEFAULT '',
+      result_json TEXT,
+      error_code TEXT,
+      error_message TEXT,
+      credits_charged REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_jobs_user ON ai_jobs(user_id, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS system_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL,
@@ -229,7 +225,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       group_name TEXT NOT NULL DEFAULT 'general',
       updated_at TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS fraud_detection_logs (
       id TEXT PRIMARY KEY,
       user_id TEXT,
@@ -243,7 +238,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       resolved_by TEXT,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_fraud_logs_created ON fraud_detection_logs(created_at DESC);
 
     CREATE TABLE IF NOT EXISTS blocked_ips (
@@ -253,14 +247,12 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       created_by TEXT,
       created_at TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS store_install_receipts (
       store_slug TEXT NOT NULL,
       user_id TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY (store_slug, user_id)
     );
-
     CREATE TABLE IF NOT EXISTS admin_audit_logs (
       id TEXT PRIMARY KEY,
       admin_user_id TEXT NOT NULL,
@@ -271,7 +263,6 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
       ip_address TEXT,
       created_at TEXT NOT NULL
     );
-
     CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
 
     UPDATE credit_wallets

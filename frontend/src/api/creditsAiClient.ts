@@ -1,5 +1,5 @@
 import { env } from '../config/env';
-import { apiRequest } from './httpClient';
+import { apiRequest, type ApiError } from './httpClient';
 import {
   appendOfflineTransaction,
   buildOfflinePermissions,
@@ -15,6 +15,16 @@ import type {
   RolePermissions,
 } from './types';
 
+export const CLOUD_JOB_PROGRESS_EVENT = 'gadgetos:cloud-job-progress';
+
+export interface CloudJobProgressInfo {
+  phase: 'running' | 'completed' | 'failed';
+  jobId: string;
+  assignedModelId: string;
+  stageMessage: string;
+  elapsedMs: number;
+}
+
 export interface CreditsOverviewPayload {
   wallet: CreditWallet;
   transactions: CreditTransaction[];
@@ -29,7 +39,6 @@ export interface ServerCloudAiRequest {
     | 'code_mode'
     | 'generate_svg_icon'
     | 'nano_fallback';
-  modelId?: string;
   systemInstruction?: string;
   prompt: string;
   responseJsonSchema?: Record<string, unknown>;
@@ -40,12 +49,35 @@ export interface ServerCloudAiRequest {
 export interface ServerCloudAiResponse {
   text: string;
   modelUsed: string;
+  assignedModelId?: string;
   usage: {
     promptTokens: number;
     completionTokens: number;
     creditsCharged: number;
     walletAfter: CreditWallet;
   };
+}
+
+interface EnqueuedAiJobResponse {
+  jobId: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  assignedModelId: string;
+  stageMessage: string;
+  pollIntervalMs?: number;
+  elapsedMs?: number;
+  result?: ServerCloudAiResponse;
+  error?: string;
+  code?: string;
+}
+
+function emitCloudJobProgress(detail: CloudJobProgressInfo): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent<CloudJobProgressInfo>(CLOUD_JOB_PROGRESS_EVENT, { detail }));
+  }
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function buildOfflineModelCatalog(permissions: RolePermissions): AiModelCatalogItem[] {
@@ -132,17 +164,13 @@ export async function meterClientUsage(params: {
   try {
     const res = await apiRequest<{ charged: number; creditsSaved: number; wallet: CreditWallet }>(
       '/credits/meter-client-usage',
-      {
-        method: 'POST',
-        body: JSON.stringify(safePayload),
-      }
+      { method: 'POST', body: JSON.stringify(safePayload) }
     );
     notifyWalletUpdated(res.wallet);
     return res;
   } catch {
     const sess = ensureOfflineSession();
     const wallet = readOfflineWallet(sess.user.id, sess.user.role);
-    const now = new Date().toISOString();
     appendOfflineTransaction({
       id: `ctx_${crypto.randomUUID().slice(0, 12)}`,
       userId: sess.user.id,
@@ -153,7 +181,7 @@ export async function meterClientUsage(params: {
       balanceAfter: wallet.totalBalance,
       description: 'Local Gemini Nano run ($0.00)',
       modelId: 'gemini-nano-local',
-      createdAt: now,
+      createdAt: new Date().toISOString(),
     });
     notifyWalletUpdated(wallet);
     return { charged: 0, creditsSaved: 0.6, wallet };
@@ -173,18 +201,95 @@ export async function fetchAiModelCatalog(): Promise<AiModelCatalogItem[]> {
 export async function callServerCloudAi(
   payload: ServerCloudAiRequest
 ): Promise<ServerCloudAiResponse> {
-  const res = await apiRequest<ServerCloudAiResponse>(
-    '/ai/cloud',
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    },
-    180000
+  const cleanPayload: Record<string, unknown> = { ...payload };
+  delete cleanPayload.modelId;
+
+  const enqueued = await apiRequest<EnqueuedAiJobResponse>(
+    '/ai/jobs',
+    { method: 'POST', body: JSON.stringify(cleanPayload) },
+    20000
   );
-  if (res.usage?.walletAfter) {
-    notifyWalletUpdated(res.usage.walletAfter);
+
+  if (enqueued.status === 'succeeded' && enqueued.result) {
+    if (enqueued.result.usage?.walletAfter) {
+      notifyWalletUpdated(enqueued.result.usage.walletAfter);
+    }
+    return enqueued.result;
   }
-  return res;
+
+  const jobId = enqueued.jobId;
+  const startedMs = Date.now();
+  let intervalMs = Math.min(Math.max(enqueued.pollIntervalMs ?? 1500, 15), 4000);
+  let transientErrors = 0;
+
+  emitCloudJobProgress({
+    phase: 'running',
+    jobId,
+    assignedModelId: enqueued.assignedModelId,
+    stageMessage: enqueued.stageMessage || `Queued for ${enqueued.assignedModelId}`,
+    elapsedMs: 0,
+  });
+
+  while (true) {
+    await sleepMs(intervalMs);
+    let poll: EnqueuedAiJobResponse;
+    try {
+      poll = await apiRequest<EnqueuedAiJobResponse>(
+        `/ai/jobs/${encodeURIComponent(jobId)}`,
+        { method: 'GET' },
+        15000
+      );
+      transientErrors = 0;
+    } catch (pollErr) {
+      const status = (pollErr as ApiError)?.status;
+      if (status === 401 || status === 403 || status === 404) {
+        throw pollErr;
+      }
+      transientErrors += 1;
+      if (transientErrors >= 4) {
+        throw pollErr;
+      }
+      continue;
+    }
+
+    const elapsedMs = poll.elapsedMs ?? Date.now() - startedMs;
+    if (poll.status === 'succeeded' && poll.result) {
+      emitCloudJobProgress({
+        phase: 'completed',
+        jobId,
+        assignedModelId: poll.assignedModelId,
+        stageMessage: poll.stageMessage,
+        elapsedMs,
+      });
+      if (poll.result.usage?.walletAfter) {
+        notifyWalletUpdated(poll.result.usage.walletAfter);
+      }
+      return poll.result;
+    }
+
+    if (poll.status === 'failed') {
+      emitCloudJobProgress({
+        phase: 'failed',
+        jobId,
+        assignedModelId: poll.assignedModelId,
+        stageMessage: poll.stageMessage,
+        elapsedMs,
+      });
+      const err = new Error(poll.error || 'Cloud AI job failed.') as ApiError;
+      err.code = poll.code || 'UPSTREAM_AI_ERROR';
+      err.status = poll.code === 'INSUFFICIENT_CREDITS' ? 402 : 502;
+      throw err;
+    }
+
+    intervalMs = Math.min(Math.max(poll.pollIntervalMs ?? intervalMs, 15), 4000);
+    emitCloudJobProgress({
+      phase: 'running',
+      jobId,
+      assignedModelId: poll.assignedModelId,
+      stageMessage: poll.stageMessage,
+      elapsedMs,
+    });
+  }
 }
 
 export const creditsAiClient = {

@@ -19,7 +19,6 @@ export interface SettingsModalProps {
     password: string;
     displayName?: string;
   }) => Promise<void>;
-  onArchitectModelSaved?: (modelId: string) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -31,13 +30,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   session,
   onRedeemJudgeInvite,
   onClaimAccount,
-  onArchitectModelSaved,
 }) => {
   const isLight = theme === 'light';
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const assignedArchitect = session?.permissions?.architect_model_id ?? cfg.architectModel;
+  const assignedFallback = session?.permissions?.fallback_model_id ?? cfg.fallbackModel;
 
   const inputClasses = isLight
     ? 'w-full rounded-md border border-slate-900/15 bg-white px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-emerald-600/50 focus:outline-none'
@@ -64,16 +65,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         >
           <div>
             <h2 className="text-sm font-semibold tracking-tight">
-              Workspace Session &amp; AI Architect Preferences
+              Workspace Session &amp; AI Architect Governance
             </h2>
             <p className={`mt-0.5 text-xs ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}>
-              Active Architect:{' '}
+              Role Architect:{' '}
               <span className={`font-mono ${isLight ? 'text-[#D97706]' : 'text-amber-300'}`}>
-                {cfg.architectModel}
+                {assignedArchitect}
               </span>{' '}
               · Hybrid Safety Net:{' '}
               <span className={`font-mono ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>
-                {cfg.fallbackModel}
+                {assignedFallback}
               </span>
             </p>
           </div>
@@ -134,13 +135,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           />
           <AiPreferencesPanel
             isLight={isLight}
-            inputClasses={inputClasses}
             cfg={cfg}
             session={session}
             canUseCarbonModels={hasCarbonAccess(session)}
-            onArchitectModelSaved={onArchitectModelSaved}
-            onStatus={setStatusMessage}
-            onError={setErrorMessage}
           />
         </div>
       </div>

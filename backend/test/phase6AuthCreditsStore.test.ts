@@ -630,8 +630,17 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
       expect(rawBody).not.toContain('mock-carbon.local');
     }
 
-    // 2. free_user requesting carbon-architect is blocked with 403
-    const forbiddenCarbon = await app.request('/api/v1/ai/cloud', {
+    // 2. free_user spoofing modelId: 'carbon-architect' has client modelId ignored -> runs role-assigned gemini-3.8-flash instead
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"title":"Standard Role Gadget"}' }] } }],
+          usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 250 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const spoofedCarbon = await app.request('/api/v1/ai/cloud', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freeUser.token}`,
@@ -643,8 +652,11 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
         prompt: 'Build a Kanban board',
       }),
     });
-    expect(forbiddenCarbon.status).toBe(403);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(spoofedCarbon.status).toBe(200);
+    const spoofedJson = await spoofedCarbon.json();
+    expect(spoofedJson.assignedModelId).toBe('gemini-3.8-flash');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('gemini-3.8-flash');
+    fetchMock.mockClear();
 
     // 3. Judge requesting carbon-architect succeeds (200) via OpenAI-compat Carbon endpoint & deducts bonus credits
     fetchMock.mockResolvedValueOnce(

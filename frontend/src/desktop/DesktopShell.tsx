@@ -9,7 +9,7 @@ import {
 } from '../api/backendClient';
 import { useJudgeInviteAutoLogin } from '../auth/useJudgeInviteAutoLogin';
 import { env, type FrontendEnv } from '../config/env';
-import { getEffectiveEnv, loadRuntimeFirebaseOverrides, saveRuntimeFirebaseOverrides, subscribeRuntimeConfigChanges } from '../config/runtimeKeys';
+import { getEffectiveEnv, subscribeRuntimeConfigChanges } from '../config/runtimeKeys';
 import { useOsTheme } from '../config/theme';
 import { createEnDictionary } from '../i18n/en';
 import { globalMeshBus, globalToolRegistry, type GadgetSandboxHostProps, type OsMeshBus, type ToolRegistry } from '../runtime';
@@ -95,9 +95,6 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
     if (!sess || !isAuthenticatedSession(sess) || syncedUserRef.current === sess.user.id) return;
     syncedUserRef.current = sess.user.id;
     if (sess.settings?.theme === 'dark' || sess.settings?.theme === 'light') setTheme(sess.settings.theme);
-    if (sess.settings?.preferredArchitectModel && !loadRuntimeFirebaseOverrides().architectModel) {
-      saveRuntimeFirebaseOverrides({ architectModel: sess.settings.preferredArchitectModel });
-    }
   }, [setTheme, ws.session]);
 
   const applySessionTransition = useCallback(
@@ -287,11 +284,6 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         session={ws.session}
         onRedeemJudgeInvite={async (code) => applySessionTransition(await backendClient.redeemJudgeInvite(code))}
         onClaimAccount={async (params) => applySessionTransition(await backendClient.claimWorkspace(params))}
-        onArchitectModelSaved={(modelId) => {
-          if (isAuthenticatedSession(ws.session)) {
-            void backendClient.updateMySettings({ preferredArchitectModel: modelId }).catch(() => undefined);
-          }
-        }}
       />
     </div>
   );

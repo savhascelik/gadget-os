@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Terminal, X } from 'lucide-react';
 import type { GlobalCodeModeResult } from '../../ai/hybridEngine';
+import { CLOUD_JOB_PROGRESS_EVENT, type CloudJobProgressInfo } from '../../api/creditsAiClient';
 import type { CompilePhase } from '../CommandDock';
 
 const COMPILE_STAGE_LABELS: Record<1 | 2 | 3, string> = {
@@ -27,20 +28,28 @@ export const DockOverlays: React.FC<DockOverlaysProps> = ({
   onDismissError,
 }) => {
   const [compileStage, setCompileStage] = useState<1 | 2 | 3>(1);
+  const [jobProgress, setJobProgress] = useState<CloudJobProgressInfo | null>(null);
 
   useEffect(() => {
     if (compilePhase !== 'architecting') {
       setCompileStage(1);
+      setJobProgress(null);
       return undefined;
     }
 
     setCompileStage(1);
     const stage2Timer = setTimeout(() => setCompileStage(2), 2200);
     const stage3Timer = setTimeout(() => setCompileStage(3), 4800);
+    const onJobProgress = (ev: Event) => {
+      const detail = (ev as CustomEvent<CloudJobProgressInfo>).detail;
+      if (detail) setJobProgress(detail);
+    };
+    window.addEventListener(CLOUD_JOB_PROGRESS_EVENT, onJobProgress);
 
     return () => {
       clearTimeout(stage2Timer);
       clearTimeout(stage3Timer);
+      window.removeEventListener(CLOUD_JOB_PROGRESS_EVENT, onJobProgress);
     };
   }, [compilePhase]);
 
@@ -91,7 +100,11 @@ export const DockOverlays: React.FC<DockOverlaysProps> = ({
             <span
               className={`font-mono text-[10.5px] ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}
             >
-              {compilePhase === 'architecting' ? 'ONLY_IN_CLOUD' : 'PREFER_ON_DEVICE'}
+              {compilePhase === 'architecting'
+                ? jobProgress
+                  ? `${jobProgress.assignedModelId} · ${Math.max(1, Math.round(jobProgress.elapsedMs / 1000))}s`
+                  : 'ONLY_IN_CLOUD'
+                : 'PREFER_ON_DEVICE'}
             </span>
           </div>
 

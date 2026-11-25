@@ -131,6 +131,15 @@ export function getAdminClientScriptA(): string {
 
     async function renderRoles() {
       var d = await api('/roles');
+      var mData = await api('/ai-models');
+      var cloudModels = (mData.models || []).filter(function(m) { return m.tier !== 'local_free'; });
+
+      function modelSelect(id, selectedVal) {
+        return '<select id="' + id + '" style="width:155px">' + cloudModels.map(function(m) {
+          return '<option value="' + esc(m.id) + '"' + (m.id === selectedVal ? ' selected' : '') + '>' + esc(m.id) + '</option>';
+        }).join('') + '</select>';
+      }
+
       var rows = (d.roles || []).map(function(r) {
         var s = esc(r.slug);
         function cb(k, label) {
@@ -139,11 +148,15 @@ export function getAdminClientScriptA(): string {
         var delBtn = r.isBuiltIn ? '' : ' <button class="btn danger" data-act="deleterole" data-slug="' + s + '">Delete</button>';
         return '<tr>' +
           '<td><strong>' + esc(r.displayName) + '</strong><br/><code>' + s + '</code></td>' +
-          '<td><input type="number" step="1" id="rb_' + s + '" value="' + r.initial_bonus_credits + '" style="width:84px" /></td>' +
-          '<td><input type="number" step="1" id="rh_' + s + '" value="' + r.hourly_credit_limit + '" style="width:78px" /></td>' +
-          '<td><input type="number" step="1" id="rd_' + s + '" value="' + r.daily_credit_limit + '" style="width:78px" /></td>' +
-          '<td><input type="number" step="1" id="rg_' + s + '" value="' + r.max_gadgets + '" style="width:68px" /></td>' +
-          '<td><input type="number" step="1" id="rc_' + s + '" value="' + r.max_daily_compiles + '" style="width:68px" /></td>' +
+          '<td><div style="display:flex;flex-direction:column;gap:4px">' +
+            '<label style="font-size:10px;color:var(--muted)">Primary: ' + modelSelect('ra_' + s, r.architect_model_id) + '</label>' +
+            '<label style="font-size:10px;color:var(--muted)">Fallback: ' + modelSelect('rf_' + s, r.fallback_model_id) + '</label>' +
+          '</div></td>' +
+          '<td><input type="number" step="1" id="rb_' + s + '" value="' + r.initial_bonus_credits + '" style="width:76px" /></td>' +
+          '<td><input type="number" step="1" id="rh_' + s + '" value="' + r.hourly_credit_limit + '" style="width:72px" /></td>' +
+          '<td><input type="number" step="1" id="rd_' + s + '" value="' + r.daily_credit_limit + '" style="width:72px" /></td>' +
+          '<td><input type="number" step="1" id="rg_' + s + '" value="' + r.max_gadgets + '" style="width:64px" /></td>' +
+          '<td><input type="number" step="1" id="rc_' + s + '" value="' + r.max_daily_compiles + '" style="width:64px" /></td>' +
           '<td>' +
             cb('can_run_local_nano', 'Local Nano') +
             cb('can_install_store_apps', 'Store Install') +
@@ -159,14 +172,15 @@ export function getAdminClientScriptA(): string {
       root.innerHTML =
         '<div class="card"><h2>Create Custom RBAC Role</h2>' +
           '<div class="toolbar">' +
-            '<input id="newRoleSlug" placeholder="role_slug (e.g. ops_lead)" style="width:180px" />' +
-            '<input id="newRoleName" placeholder="Display Name (e.g. Ops Lead)" style="width:200px" />' +
-            '<input id="newRoleBonus" type="number" value="100" placeholder="Signup Bonus" style="width:110px" />' +
+            '<input id="newRoleSlug" placeholder="role_slug (e.g. ops_lead)" style="width:170px" />' +
+            '<input id="newRoleName" placeholder="Display Name (e.g. Ops Lead)" style="width:190px" />' +
+            modelSelect('newRoleArch', 'gemini-3.8-flash') +
+            '<input id="newRoleBonus" type="number" value="100" placeholder="Signup Bonus" style="width:105px" />' +
             '<button class="btn primary" data-act="createrole">Create Role</button>' +
           '</div>' +
         '</div>' +
-        '<div class="card"><h2>Roles, Permissions &amp; Velocity Caps (-1 = Unlimited)</h2>' +
-        '<div class="table-wrap"><table><thead><tr><th>Role</th><th>Signup Bonus</th><th>Hourly Cap</th><th>Daily Cap</th><th>Max Gadgets</th><th>Daily Compiles</th><th>Permissions</th><th>Action</th></tr></thead><tbody>' +
+        '<div class="card"><h2>Roles, Server-Assigned Models, Permissions &amp; Caps (-1 = Unlimited)</h2>' +
+        '<div class="table-wrap"><table><thead><tr><th>Role</th><th>Assigned Cloud Models</th><th>Bonus</th><th>Hourly</th><th>Daily</th><th>Gadgets</th><th>Compiles</th><th>Permissions</th><th>Action</th></tr></thead><tbody>' +
         rows + '</tbody></table></div></div>';
     }
 

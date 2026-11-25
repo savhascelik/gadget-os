@@ -36,6 +36,8 @@ export interface RolePermissions {
   can_publish_store: boolean;
   can_use_carbon_models: boolean;
   can_access_admin: boolean;
+  architect_model_id: string;
+  fallback_model_id: string;
   max_gadgets: number;
   initial_bonus_credits: number;
   hourly_credit_limit: number;

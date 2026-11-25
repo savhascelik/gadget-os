@@ -4,6 +4,7 @@ import type { AppDatabase } from '../db/database.js';
 import { recordAdminAudit } from '../middleware/adminAuth.js';
 import type { AuthVariables } from '../middleware/auth.js';
 import { extractClientIp } from '../middleware/rateLimit.js';
+import { getAiModelRow } from '../services/creditService.js';
 import {
   ALL_PERMISSION_KEYS,
   getRolePermissions,
@@ -19,7 +20,15 @@ function numOrFallback(v: unknown, fb: number, min: number, int = false): number
     : fb;
 }
 
-export function createAdminRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
+function validateCloudModelId(db: AppDatabase, rawModelId: unknown, fallback: string): string | null {
+  if (rawModelId === undefined) return fallback;
+  if (typeof rawModelId !== 'string' || !rawModelId.trim()) return null;
+  const model = getAiModelRow(db.sqlite, rawModelId.trim());
+  if (!model || model.tier === 'local_free') return null;
+  return model.id;
+}
+
+export function createAdminRolesRoutes(db: AppDatabase, cfg: BackendEnv) {
   const router = new Hono<{ Variables: AuthVariables }>();
 
   router.get('/roles', (c) => {
@@ -53,9 +62,15 @@ export function createAdminRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       return c.json({ error: `Role "${rawSlug}" already exists.`, code: 'ROLE_EXISTS' }, 409);
     }
 
+    const archModel = validateCloudModelId(db, body.architect_model_id, cfg.architectModel);
+    const fbModel = validateCloudModelId(db, body.fallback_model_id, cfg.fallbackModel);
+    if (!archModel || !fbModel) {
+      return c.json({ error: 'Invalid cloud model ID for role assignment.', code: 'INVALID_MODEL' }, 400);
+    }
+
     const initialBonus = numOrFallback(body.initial_bonus_credits, 50, 0);
-    const hourlyLimit = numOrFallback(body.hourly_credit_limit, 50, -1);
-    const dailyLimit = numOrFallback(body.daily_credit_limit, 100, -1);
+    const hourlyLimit = numOrFallback(body.hourly_credit_limit, 120, -1);
+    const dailyLimit = numOrFallback(body.daily_credit_limit, 250, -1);
     const maxGadgets = numOrFallback(body.max_gadgets, 25, 0, true);
     const maxCompiles = numOrFallback(body.max_daily_compiles, 20, -1, true);
 
@@ -63,10 +78,10 @@ export function createAdminRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       .prepare(
         `INSERT INTO roles (
           slug, display_name, max_gadgets, initial_bonus_credits,
-          hourly_credit_limit, daily_credit_limit, max_daily_compiles
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+          hourly_credit_limit, daily_credit_limit, max_daily_compiles, architect_model_id, fallback_model_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(rawSlug, displayName, maxGadgets, initialBonus, hourlyLimit, dailyLimit, maxCompiles);
+      .run(rawSlug, displayName, maxGadgets, initialBonus, hourlyLimit, dailyLimit, maxCompiles, archModel, fbModel);
 
     const defaults: Record<string, boolean> = {
       can_run_local_nano: true,
@@ -90,7 +105,7 @@ export function createAdminRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       action: 'ROLE_CREATED',
       targetType: 'role',
       targetId: rawSlug,
-      payload: { displayName, initialBonus, hourlyLimit, dailyLimit },
+      payload: { displayName, initialBonus, archModel, fbModel },
       ipAddress: extractClientIp(c),
     });
 
@@ -128,6 +143,12 @@ export function createAdminRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
     }
 
     const cur = getRolePermissions(db.sqlite, slug);
+    const nextArchModel = validateCloudModelId(db, body.architect_model_id, cur.architect_model_id);
+    const nextFbModel = validateCloudModelId(db, body.fallback_model_id, cur.fallback_model_id);
+    if (!nextArchModel || !nextFbModel) {
+      return c.json({ error: 'Assigned cloud model does not exist in ai_models.', code: 'INVALID_MODEL' }, 400);
+    }
+
     const nextDisplayName =
       typeof body.displayName === 'string' && body.displayName.trim()
         ? body.displayName.trim().slice(0, 64)
@@ -142,9 +163,20 @@ export function createAdminRolesRoutes(db: AppDatabase, _cfg: BackendEnv) {
       db.sqlite
         .prepare(
           `UPDATE roles SET display_name = ?, initial_bonus_credits = ?, hourly_credit_limit = ?,
-           daily_credit_limit = ?, max_gadgets = ?, max_daily_compiles = ? WHERE slug = ?`
+           daily_credit_limit = ?, max_gadgets = ?, max_daily_compiles = ?,
+           architect_model_id = ?, fallback_model_id = ? WHERE slug = ?`
         )
-        .run(nextDisplayName, nextBonus, nextHourly, nextDaily, nextMaxGadgets, nextCompiles, targetSlug);
+        .run(
+          nextDisplayName,
+          nextBonus,
+          nextHourly,
+          nextDaily,
+          nextMaxGadgets,
+          nextCompiles,
+          nextArchModel,
+          nextFbModel,
+          targetSlug
+        );
 
       for (const permKey of ALL_PERMISSION_KEYS) {
         if (typeof body[permKey] === 'boolean') {

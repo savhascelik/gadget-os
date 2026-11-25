@@ -165,8 +165,10 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
     expect(within(modal).queryByRole('button', { name: /1-Click/i })).toBeNull();
     expect(within(modal).queryByRole('button', { name: /Judge Instant Access/i })).toBeNull();
 
-    // Clean AI preferences + Judge Invite Code input exist instead
-    expect(within(modal).getByLabelText('Cloud Architect Model')).toBeInTheDocument();
+    // Clean read-only backend role-assigned model info + Judge Invite Code input exist (ZERO client model selector)
+    expect(within(modal).queryByLabelText('Cloud Architect Model')).toBeNull();
+    expect(within(modal).getByTestId('assigned-architect-model')).toBeInTheDocument();
+    expect(within(modal).getByTestId('assigned-fallback-model')).toBeInTheDocument();
     expect(
       within(modal).getByText(/Chrome Built-in Gemini Nano 3B · Always \$0\.00 \/ 0\.00 cr on-device/i)
     ).toBeInTheDocument();
@@ -175,7 +177,7 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
     meshBus.close();
   });
 
-  it('4. routes executeHybridCloudGeneration strictly to POST /api/v1/ai/cloud and propagates 402, 403, and 429 without client bypass', async () => {
+  it('4. routes executeHybridCloudGeneration strictly to POST /api/v1/ai/jobs with zero client modelId and propagates 402, 403, and 429 without client bypass', async () => {
     const envWithClientKeys = parseFrontendEnv({
       VITE_APP_NAME: 'CloudGateOS',
       VITE_FIREBASE_API_KEY: 'AIzaClientKeyShouldNeverBypassServer',
@@ -213,7 +215,9 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
       });
 
       expect(spyFetch).toHaveBeenCalledTimes(1);
-      expect(String(spyFetch.mock.calls[0][0])).toContain('/api/v1/ai/cloud');
+      expect(String(spyFetch.mock.calls[0][0])).toContain('/api/v1/ai/jobs');
+      const sentPayload = JSON.parse(String((spyFetch.mock.calls[0][1] as RequestInit).body));
+      expect(sentPayload.modelId).toBeUndefined();
     }
   });
 

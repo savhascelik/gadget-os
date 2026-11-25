@@ -571,30 +571,55 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     );
 
     const origFetch = globalThis.fetch;
-    const fetchSpy = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          text: JSON.stringify({ risk: 'WATCH', explanation: 'Executed on transparent Hybrid Safety Net.' }),
-          modelUsed: 'gemini-3.5-flash-lite',
-          usage: {
-            promptTokens: 40,
-            completionTokens: 20,
-            creditsCharged: 0.5,
-            walletAfter: {
-              userId: 'usr_judge_1',
-              bonusCredits: 999.5,
-              purchasedCredits: 0,
-              totalBalance: 999.5,
-              totalEarnedBonus: 1000,
-              totalPurchased: 0,
-              totalSpent: 0.5,
-              updatedAt: new Date().toISOString(),
-            },
-          },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jobId: 'job_test_safety_net_1',
+            status: 'running',
+            assignedModelId: 'gemini-3.5-flash-lite',
+            stageMessage: 'Queued for gemini-3.5-flash-lite',
+            pollIntervalMs: 15,
+          }),
+          { status: 202, headers: { 'Content-Type': 'application/json' } }
+        )
       )
-    );
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jobId: 'job_test_safety_net_1',
+            status: 'succeeded',
+            assignedModelId: 'gemini-3.5-flash-lite',
+            stageMessage: 'Completed',
+            elapsedMs: 32,
+            result: {
+              text: JSON.stringify({
+                risk: 'WATCH',
+                explanation: 'Executed on transparent Hybrid Safety Net.',
+              }),
+              modelUsed: 'gemini-3.5-flash-lite',
+              assignedModelId: 'gemini-3.5-flash-lite',
+              usage: {
+                promptTokens: 40,
+                completionTokens: 20,
+                creditsCharged: 0.5,
+                walletAfter: {
+                  userId: 'usr_judge_1',
+                  bonusCredits: 999.5,
+                  purchasedCredits: 0,
+                  totalBalance: 999.5,
+                  totalEarnedBonus: 1000,
+                  totalPurchased: 0,
+                  totalSpent: 0.5,
+                  updatedAt: new Date().toISOString(),
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
     globalThis.fetch = fetchSpy as unknown as typeof fetch;
 
     try {
@@ -609,10 +634,12 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
 
       expect(serverSafetyNet.source).toBe('in_cloud_fallback');
       expect(serverSafetyNet.data.risk).toBe('WATCH');
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('/api/v1/ai/jobs');
+      expect(String(fetchSpy.mock.calls[1][0])).toContain('/api/v1/ai/jobs/job_test_safety_net_1');
       const sentBody = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
       expect(sentBody.taskType).toBe('nano_fallback');
-      expect(sentBody.modelId).toBe('gemini-3.5-flash-lite');
+      expect(sentBody.modelId).toBeUndefined();
       expect(sentBody.inlineImage.mimeType).toBe('image/png');
 
       // 3. Unauthenticated Guest in standard browser without Nano -> $0 server calls + dispatches gadgetos:open-nano-guide!

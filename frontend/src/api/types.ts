@@ -15,7 +15,6 @@ export type StoreCategory =
 
 export interface UserSettings {
   theme?: 'dark' | 'light';
-  preferredArchitectModel?: string;
   locale?: string;
   [key: string]: unknown;
 }
@@ -40,6 +39,8 @@ export interface RolePermissions {
   can_access_admin?: boolean;
   max_gadgets: number;
   initial_bonus_credits: number;
+  architect_model_id?: string;
+  fallback_model_id?: string;
 }
 
 export interface CreditWallet {

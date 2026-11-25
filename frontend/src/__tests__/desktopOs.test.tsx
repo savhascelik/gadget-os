@@ -334,25 +334,23 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
       );
     });
 
-    // Open Settings Modal -> select Cloud Architect Model in AiPreferencesPanel (ZERO client API key inputs)
+    // Open Settings Modal -> verify read-only Backend Role-Assigned Cloud Models (ZERO client model selector or API keys)
     fireEvent.click(screen.getByTestId('menubar-settings-btn'));
     const modal = await screen.findByRole('dialog', {
       name: /Workspace & Cloud AI Connection Settings/i,
     });
 
-    fireEvent.change(within(modal).getByLabelText('Cloud Architect Model'), {
-      target: { value: 'gemini-3.5-flash' },
-    });
-    fireEvent.click(within(modal).getByRole('button', { name: /Save Model Preference/i }));
-    expect(await within(modal).findByText(/model preference saved/i)).toBeInTheDocument();
+    expect(within(modal).queryByLabelText('Cloud Architect Model')).toBeNull();
+    expect(within(modal).getByTestId('assigned-architect-model')).toHaveTextContent('gemini-3.8-flash');
 
-    // Redeem Judge Invite Code instead of unauthenticated 1-click backdoor
+    // Redeem Judge Invite Code -> updates role-assigned model to carbon-architect
     fireEvent.change(within(modal).getByLabelText('Judge Invite Code'), {
       target: { value: 'JUDGE-VIP-2026' },
     });
     fireEvent.click(within(modal).getByRole('button', { name: /Redeem VIP Code/i }));
     await waitFor(() => {
       expect(within(modal).getByText(/Judge VIP Workspace activated/i)).toBeInTheDocument();
+      expect(within(modal).getByTestId('assigned-architect-model')).toHaveTextContent('carbon-architect');
     });
 
     fireEvent.click(within(modal).getByLabelText('Close settings'));

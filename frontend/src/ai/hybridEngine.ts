@@ -210,7 +210,7 @@ export async function runNanoTask<T = Record<string, unknown>>(
       }
     }
 
-    // Priority 3: Transparent Authenticated Backend Hybrid Safety Net (/api/v1/ai/cloud -> fallbackModel)
+    // Priority 3: Transparent Authenticated Backend Hybrid Safety Net (/api/v1/ai/jobs -> role fallbackModel)
     if (!executed) {
       const token = getStoredSessionToken();
       const canUseServerSafetyNet =
@@ -222,7 +222,6 @@ export async function runNanoTask<T = Record<string, unknown>>(
         try {
           const fallbackRes = await callServerCloudAi({
             taskType: 'nano_fallback',
-            modelId: cfg.fallbackModel,
             systemInstruction: systemPrompt,
             prompt: boundedText || 'Analyze the attached image.',
             responseJsonSchema: JSON.parse(JSON.stringify(firebaseSchema)) as Record<string, unknown>,

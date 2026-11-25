@@ -10,14 +10,13 @@ import { clearRateLimitsForEntity, getRateLimitEngine } from '../services/rateLi
 import { getRolePermissions, roleExists } from '../services/rbacService.js';
 import { listAllSettings, updateSettingsBatch } from '../services/systemSettingsService.js';
 
-export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv) {
+export function createAdminSystemSecurityRoutes(db: AppDatabase, _cfg: BackendEnv) {
   const router = new Hono<{ Variables: AuthVariables }>();
 
   router.get('/ai-models', (c) => {
     const rows = db.sqlite
       .prepare(`SELECT * FROM ai_models ORDER BY sort_order ASC`)
       .all() as Array<Record<string, unknown>>;
-
     return c.json({
       models: rows.map((m) => ({
         id: String(m.id),
@@ -31,6 +30,44 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
         sortOrder: Number(m.sort_order),
       })),
     });
+  });
+
+  router.post('/ai-models', async (c) => {
+    const admin = c.get('user')!;
+    const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!body) return c.json({ error: 'Invalid JSON payload.' }, 400);
+
+    const id = typeof body.id === 'string' ? body.id.trim().toLowerCase() : '';
+    const displayName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 80) : '';
+    if (!/^[a-z0-9._-]{3,64}$/.test(id) || !displayName) {
+      return c.json({ error: 'Valid model id ([a-z0-9._-]) and displayName are required.' }, 400);
+    }
+    if (db.sqlite.prepare(`SELECT id FROM ai_models WHERE id = ?`).get(id)) {
+      return c.json({ error: `Model "${id}" already exists.`, code: 'MODEL_EXISTS' }, 409);
+    }
+
+    const reqCarbon = body.requiresCarbonPermission === true ? 1 : 0;
+    const tier = reqCarbon === 1 ? 'carbon_vip' : 'standard_cloud';
+    const inCost = typeof body.creditsPer1kInput === 'number' && body.creditsPer1kInput >= 0 ? body.creditsPer1kInput : 1.0;
+    const outCost = typeof body.creditsPer1kOutput === 'number' && body.creditsPer1kOutput >= 0 ? body.creditsPer1kOutput : 3.0;
+    const minCharge = typeof body.minCharge === 'number' && body.minCharge >= 0 ? body.minCharge : 2.0;
+
+    db.sqlite
+      .prepare(
+        `INSERT INTO ai_models (id, display_name, tier, credits_per_1k_input, credits_per_1k_output, min_charge, requires_carbon_permission, enabled, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 10)`
+      )
+      .run(id, displayName, tier, inCost, outCost, minCharge, reqCarbon);
+
+    recordAdminAudit(db.sqlite, {
+      adminUserId: admin.id,
+      action: 'AI_MODEL_CREATED',
+      targetType: 'ai_model',
+      targetId: id,
+      payload: { displayName, tier, inCost, outCost, minCharge },
+      ipAddress: extractClientIp(c),
+    });
+    return c.json({ ok: true, id, displayName, tier }, 201);
   });
 
   router.put('/ai-models/:id', async (c) => {
@@ -48,31 +85,16 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
       typeof body.displayName === 'string' && body.displayName.trim()
         ? body.displayName.trim().slice(0, 80)
         : String(existing.display_name);
-    const inCost =
-      typeof body.creditsPer1kInput === 'number' && body.creditsPer1kInput >= 0
-        ? body.creditsPer1kInput
-        : Number(existing.credits_per_1k_input);
-    const outCost =
-      typeof body.creditsPer1kOutput === 'number' && body.creditsPer1kOutput >= 0
-        ? body.creditsPer1kOutput
-        : Number(existing.credits_per_1k_output);
-    const minCharge =
-      typeof body.minCharge === 'number' && body.minCharge >= 0
-        ? body.minCharge
-        : Number(existing.min_charge);
-    const reqCarbon =
-      typeof body.requiresCarbonPermission === 'boolean'
-        ? Number(body.requiresCarbonPermission)
-        : Number(existing.requires_carbon_permission);
-    const enabled =
-      typeof body.enabled === 'boolean' ? Number(body.enabled) : Number(existing.enabled ?? 1);
+    const inCost = typeof body.creditsPer1kInput === 'number' && body.creditsPer1kInput >= 0 ? body.creditsPer1kInput : Number(existing.credits_per_1k_input);
+    const outCost = typeof body.creditsPer1kOutput === 'number' && body.creditsPer1kOutput >= 0 ? body.creditsPer1kOutput : Number(existing.credits_per_1k_output);
+    const minCharge = typeof body.minCharge === 'number' && body.minCharge >= 0 ? body.minCharge : Number(existing.min_charge);
+    const reqCarbon = typeof body.requiresCarbonPermission === 'boolean' ? Number(body.requiresCarbonPermission) : Number(existing.requires_carbon_permission);
+    const enabled = typeof body.enabled === 'boolean' ? Number(body.enabled) : Number(existing.enabled ?? 1);
 
     db.sqlite
       .prepare(
-        `UPDATE ai_models
-         SET display_name = ?, credits_per_1k_input = ?, credits_per_1k_output = ?,
-             min_charge = ?, requires_carbon_permission = ?, enabled = ?
-         WHERE id = ?`
+        `UPDATE ai_models SET display_name = ?, credits_per_1k_input = ?, credits_per_1k_output = ?,
+         min_charge = ?, requires_carbon_permission = ?, enabled = ? WHERE id = ?`
       )
       .run(displayName, inCost, outCost, minCharge, reqCarbon, enabled, modelId);
 
@@ -89,23 +111,17 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
 
   router.get('/settings', (c) => {
     const inviteCodes = db.sqlite
-      .prepare(
-        `SELECT code_hash, role_slug, bonus_credits, max_uses, uses_count, active, created_at
-         FROM magic_invite_codes ORDER BY created_at DESC LIMIT 50`
-      )
+      .prepare(`SELECT code_hash, role_slug, bonus_credits, max_uses, uses_count, active, created_at FROM magic_invite_codes ORDER BY created_at DESC LIMIT 50`)
       .all();
     return c.json({ settings: listAllSettings(db.sqlite), inviteCodes });
   });
 
   router.put('/settings', async (c) => {
     const admin = c.get('user')!;
-    const body = await c.req
-      .json<{ settings?: Record<string, string | number | boolean> }>()
-      .catch(() => null);
+    const body = await c.req.json<{ settings?: Record<string, string | number | boolean> }>().catch(() => null);
     if (!body?.settings || typeof body.settings !== 'object') {
       return c.json({ error: 'settings object is required.' }, 400);
     }
-
     const updated = updateSettingsBatch(db.sqlite, body.settings);
     recordAdminAudit(db.sqlite, {
       adminUserId: admin.id,
@@ -123,10 +139,7 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
       .json<{ rawCode?: string; roleSlug?: string; bonusCredits?: number; maxUses?: number | null }>()
       .catch(() => ({} as { rawCode?: string; roleSlug?: string; bonusCredits?: number; maxUses?: number | null }));
 
-    const requestedRole =
-      typeof body.roleSlug === 'string' && body.roleSlug.trim()
-        ? body.roleSlug.trim().toLowerCase()
-        : 'judge';
+    const requestedRole = typeof body.roleSlug === 'string' && body.roleSlug.trim() ? body.roleSlug.trim().toLowerCase() : 'judge';
     if (!roleExists(db.sqlite, requestedRole)) {
       return c.json({ error: `Role "${requestedRole}" does not exist.`, code: 'ROLE_NOT_FOUND' }, 400);
     }
@@ -137,12 +150,8 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
         : `VIP-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const codeHash = crypto.createHash('sha256').update(generated, 'utf8').digest('hex');
     const roleDefaultBonus = getRolePermissions(db.sqlite, requestedRole).initial_bonus_credits;
-    const bonusCredits =
-      typeof body.bonusCredits === 'number' && body.bonusCredits >= 0
-        ? body.bonusCredits
-        : roleDefaultBonus;
-    const maxUses =
-      typeof body.maxUses === 'number' && body.maxUses >= 1 ? Math.floor(body.maxUses) : null;
+    const bonusCredits = typeof body.bonusCredits === 'number' && body.bonusCredits >= 0 ? body.bonusCredits : roleDefaultBonus;
+    const maxUses = typeof body.maxUses === 'number' && body.maxUses >= 1 ? Math.floor(body.maxUses) : null;
 
     db.sqlite
       .prepare(
@@ -178,30 +187,19 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
   });
 
   router.get('/security', (c) => {
-    const fraudLogs = db.sqlite
-      .prepare(`SELECT * FROM fraud_detection_logs ORDER BY created_at DESC LIMIT 100`)
-      .all();
-    const blockedIps = db.sqlite
-      .prepare(`SELECT * FROM blocked_ips ORDER BY created_at DESC LIMIT 100`)
-      .all();
-    return c.json({
-      rateLimitStats: getRateLimitEngine(db.sqlite).getStats(),
-      fraudLogs,
-      blockedIps,
-    });
+    const fraudLogs = db.sqlite.prepare(`SELECT * FROM fraud_detection_logs ORDER BY created_at DESC LIMIT 100`).all();
+    const blockedIps = db.sqlite.prepare(`SELECT * FROM blocked_ips ORDER BY created_at DESC LIMIT 100`).all();
+    return c.json({ rateLimitStats: getRateLimitEngine(db.sqlite).getStats(), fraudLogs, blockedIps });
   });
 
   router.post('/security/clear-rate-limit', async (c) => {
     const admin = c.get('user')!;
-    const body = await c.req
-      .json<{ targetType?: 'user' | 'ip'; identifier?: string }>()
-      .catch(() => null);
+    const body = await c.req.json<{ targetType?: 'user' | 'ip'; identifier?: string }>().catch(() => null);
     const targetType = body?.targetType === 'user' || body?.targetType === 'ip' ? body.targetType : null;
     const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : '';
     if (!targetType || !identifier) {
       return c.json({ error: 'targetType ("user"|"ip") and identifier are required.' }, 400);
     }
-
     const keysRemoved = clearRateLimitsForEntity(db.sqlite, targetType, identifier);
     recordAdminAudit(db.sqlite, {
       adminUserId: admin.id,
@@ -216,20 +214,12 @@ export function createAdminSystemSecurityRoutes(db: AppDatabase, cfg: BackendEnv
 
   router.post('/security/block-ip', async (c) => {
     const admin = c.get('user')!;
-    const body = await c.req
-      .json<{ ipAddress?: string; reason?: string; durationMinutes?: number | null }>()
-      .catch(() => null);
+    const body = await c.req.json<{ ipAddress?: string; reason?: string; durationMinutes?: number | null }>().catch(() => null);
     const ipAddress = typeof body?.ipAddress === 'string' ? body.ipAddress.trim() : '';
     if (!ipAddress) return c.json({ error: 'ipAddress is required.' }, 400);
 
-    const reason =
-      typeof body?.reason === 'string' && body.reason.trim()
-        ? body.reason.trim().slice(0, 200)
-        : 'Manually blocked by administrator';
-    const expiresAt =
-      typeof body?.durationMinutes === 'number' && body.durationMinutes > 0
-        ? new Date(Date.now() + body.durationMinutes * 60_000).toISOString()
-        : null;
+    const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 200) : 'Manually blocked by administrator';
+    const expiresAt = typeof body?.durationMinutes === 'number' && body.durationMinutes > 0 ? new Date(Date.now() + body.durationMinutes * 60_000).toISOString() : null;
 
     blockIpAddress(db.sqlite, { ipAddress, reason, expiresAt, createdBy: admin.id });
     recordAdminAudit(db.sqlite, {
