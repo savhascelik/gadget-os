@@ -84,8 +84,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       displayName: 'Free Member',
       maxGadgets: 25,
       initialBonusCredits: cfg.signupBonusCredits,
-      hourlyCreditLimit: 35,
-      dailyCreditLimit: 50,
+      hourlyCreditLimit: 120,
+      dailyCreditLimit: 250,
       maxDailyCompiles: 15,
       permissions: {
         can_run_local_nano: true,
@@ -101,8 +101,8 @@ export function seedRolesAndPermissions(sqlite: DatabaseSync, cfg: BackendEnv): 
       displayName: 'Member',
       maxGadgets: 25,
       initialBonusCredits: cfg.signupBonusCredits,
-      hourlyCreditLimit: 35,
-      dailyCreditLimit: 50,
+      hourlyCreditLimit: 120,
+      dailyCreditLimit: 250,
       maxDailyCompiles: 15,
       permissions: {
         can_run_local_nano: true,
