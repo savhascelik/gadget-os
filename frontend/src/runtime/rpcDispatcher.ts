@@ -40,6 +40,15 @@ export interface GadgetRpcDispatchDeps {
   ) => Promise<InferenceExecutionResult>;
 }
 
+const activeGadgetNanoFlight = new Map<
+  string,
+  { signature: string; promise: Promise<InferenceExecutionResult> }
+>();
+
+export function clearActiveNanoFlightForTesting(): void {
+  activeGadgetNanoFlight.clear();
+}
+
 export async function dispatchGadgetRpcCall(
   req: GadgetRpcRequest,
   deps: GadgetRpcDispatchDeps
@@ -55,12 +64,36 @@ export async function dispatchGadgetRpcCall(
         throw new Error(`NanoTask "${taskId}" is not declared in Gadget "${gadget.title}".`);
       }
 
+      const flightKey = gadget.id;
+      const callSignature = `${taskId}:${JSON.stringify(input)}`;
+      const existingFlight = activeGadgetNanoFlight.get(flightKey);
+      if (existingFlight) {
+        if (existingFlight.signature === callSignature) {
+          // Singleflight: coalesce duplicate button clicks onto the active GPU promise
+          return existingFlight.promise;
+        }
+        throw new Error(
+          'Local Gemini Nano is already running a task in this Gadget. Please wait for completion.'
+        );
+      }
+
       onActivityChange?.({ state: 'running_nano', taskId });
-      const res = deps.nanoExecutor
-        ? await deps.nanoExecutor(gadget, taskId, input)
-        : await runNanoTask(nanoTask, input, {
-            masterEscalationTask: gadget.masterTasks[0],
-          });
+      const execPromise = (
+        deps.nanoExecutor
+          ? deps.nanoExecutor(gadget, taskId, input)
+          : runNanoTask(nanoTask, input, {
+              masterEscalationTask: gadget.masterTasks[0],
+            })
+      ).finally(() => {
+        activeGadgetNanoFlight.delete(flightKey);
+      });
+
+      activeGadgetNanoFlight.set(flightKey, {
+        signature: callSignature,
+        promise: execPromise,
+      });
+
+      const res = await execPromise;
 
       onActivityChange?.({
         state: 'completed',

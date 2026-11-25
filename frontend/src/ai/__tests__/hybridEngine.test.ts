@@ -12,6 +12,8 @@ import {
   setModelProviderForTesting,
   warmupOnDeviceModel,
   buildFirebaseResponseSchema,
+  buildJsonSchemaConstraint,
+  pruneDeadNanoTaskFields,
   type NanoTaskSpec,
 } from '../index';
 import { ToolRegistry } from '../../runtime/toolRegistry';
@@ -376,5 +378,58 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     });
     expect(emittedEvents).toHaveLength(1);
     expect(emittedEvents[0].topic).toBe('workflow.completed');
+  });
+
+  it('prunes unreferenced array bloat during v1->v2 refinement while preserving dynamic data consumers and bounding maxItems', () => {
+    const rawTasks: NanoTaskSpec[] = [
+      {
+        id: 'generate_lesson',
+        label: 'Generate Lesson',
+        modality: 'text',
+        instruction: 'Generate title and activities.',
+        fields: [
+          { name: 'topicTitle', type: 'string', description: 'Short title', required: true },
+          { name: 'targetGoal', type: 'string', description: 'Learning goal', required: true },
+          {
+            name: 'unusedLegacyActivities',
+            type: 'object_array',
+            description: 'Obsolete v1 array',
+            required: true,
+            itemFields: [
+              { name: 'a', type: 'string', description: 'a' },
+              { name: 'b', type: 'string', description: 'b' },
+              { name: 'c', type: 'string', description: 'c' },
+              { name: 'd', type: 'string', description: 'd' },
+              { name: 'e', type: 'string', description: 'e' },
+            ],
+          },
+        ],
+      },
+    ];
+
+    // Case 1: htmlCode explicitly reads topicTitle & targetGoal, never references unusedLegacyActivities -> pruned!
+    const pruned = pruneDeadNanoTaskFields(
+      rawTasks,
+      '<script>el.textContent = res.data.topicTitle + res.data.targetGoal;</script>',
+      6
+    );
+    expect(pruned[0].fields.map((f) => f.name)).toEqual(['topicTitle', 'targetGoal']);
+
+    // Case 2: htmlCode passes generic res.data without naming specific fields -> nothing pruned!
+    const preserved = pruneDeadNanoTaskFields(
+      rawTasks,
+      '<script>window.os.bus.emit("lesson.ready", res.data);</script>',
+      6
+    );
+    expect(preserved[0].fields).toHaveLength(3);
+
+    // Case 3: JSON schema constraint bounds maxItems=5 and <=4 itemFields for 3B SLM speed
+    const constraint = buildJsonSchemaConstraint(rawTasks[0].fields, { maxFields: 6 }) as {
+      properties: Record<string, { maxItems?: number; items?: { properties?: Record<string, unknown> } }>;
+    };
+    expect(constraint.properties.unusedLegacyActivities.maxItems).toBe(5);
+    expect(
+      Object.keys(constraint.properties.unusedLegacyActivities.items?.properties ?? {})
+    ).toHaveLength(4);
   });
 });

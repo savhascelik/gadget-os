@@ -24,6 +24,45 @@ export interface CompileGadgetResult {
   latencyMs: number;
 }
 
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Prunes unreferenced array/object_array schema fields when htmlCode explicitly reads
+ * sibling fields by name, preventing obsolete v1 schema bloat from slowing 3B Nano runs.
+ */
+export function pruneDeadNanoTaskFields(
+  nanoTasks: NanoTaskSpec[],
+  htmlCode: string,
+  maxFields: number
+): NanoTaskSpec[] {
+  return nanoTasks.map((nt) => {
+    const bounded = (nt.fields ?? []).slice(0, maxFields);
+    if (bounded.length <= 1 || !htmlCode.trim()) {
+      return { ...nt, fields: bounded };
+    }
+    const referencedFlags = bounded.map((f) =>
+      new RegExp(`\\b${escapeRegExp(f.name)}\\b`).test(htmlCode)
+    );
+    const hasExplicitFieldAccess = referencedFlags.some(Boolean);
+    if (!hasExplicitFieldAccess) {
+      return { ...nt, fields: bounded };
+    }
+    const pruned = bounded.filter((field, idx) => {
+      if (referencedFlags[idx]) return true;
+      if (field.type === 'object_array' || field.type === 'string_array') {
+        return false;
+      }
+      return true;
+    });
+    return {
+      ...nt,
+      fields: pruned.length > 0 ? pruned : bounded.slice(0, 1),
+    };
+  });
+}
+
 export async function compileGadgetWithMaster(
   userPrompt: string,
   options: CompileGadgetOptions = {}
@@ -87,10 +126,11 @@ export async function compileGadgetWithMaster(
     htmlCode: string;
   };
 
-  const normalizedNanoTasks: NanoTaskSpec[] = (raw.nanoTasks ?? []).map((nt) => ({
-    ...nt,
-    fields: (nt.fields ?? []).slice(0, cfg.maxNanoSchemaFields),
-  }));
+  const normalizedNanoTasks: NanoTaskSpec[] = pruneDeadNanoTaskFields(
+    raw.nanoTasks ?? [],
+    raw.htmlCode ?? '',
+    cfg.maxNanoSchemaFields
+  );
 
   const normalizedDeclaredTools: DeclaredToolSpec[] = (raw.declaredTools ?? []).map((dt) => ({
     name: dt.name,

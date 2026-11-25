@@ -91,14 +91,6 @@ export function createCreditsRoutes(db: AppDatabase, cfg: BackendEnv) {
         )
         .run(txId, user.id, wallet.totalBalance, now);
 
-      db.sqlite
-        .prepare(
-          `INSERT INTO telemetry_events (
-            user_id, event_type, count, estimated_usd_saved, latency_ms, gadget_id, day_utc, created_at
-          ) VALUES (?, 'on_device_run', 1, 0.0025, ?, ?, ?, ?)`
-        )
-        .run(user.id, Math.max(0, Math.floor(Number(body.latencyMs ?? 0))), gadgetId, now.slice(0, 10), now);
-
       return c.json({
         charged: 0,
         creditsSaved: roundCredits(creditsSaved),

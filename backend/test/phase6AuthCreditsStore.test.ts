@@ -290,6 +290,18 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     expect(nanoJson.creditsSaved).toBeGreaterThan(0);
     expect(nanoJson.wallet.purchasedCredits).toBe(60);
 
+    // Ensure meter-client-usage does NOT double-count telemetry_events before /telemetry/record runs
+    const healthBeforeTelemetry = await (await app.request('/api/v1/health')).json();
+    expect(healthBeforeTelemetry.metrics.onDeviceRuns).toBe(0);
+    const telRes = await app.request('/api/v1/telemetry/record', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ eventType: 'on_device_run', latencyMs: 2100 }),
+    });
+    expect(telRes.status).toBe(200);
+    const telJson = await telRes.json();
+    expect(telJson.metrics.onDeviceRuns).toBe(1);
+
     // Attempting 80 credits when only 60 remain -> 402 Insufficient credits
     const depletedRes = await app.request('/api/v1/credits/meter-client-usage', {
       method: 'POST',

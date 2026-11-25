@@ -48,9 +48,11 @@ export function buildFirebaseResponseSchema(
     } else if (field.type === 'object_array') {
       const subProps: Record<string, TypedSchema> = {};
       const subOptional: string[] = [];
-      for (const sub of field.itemFields ?? [
-        { name: 'label', type: 'string' as const, description: 'Item label', required: true },
-      ]) {
+      for (const sub of (
+        field.itemFields ?? [
+          { name: 'label', type: 'string' as const, description: 'Item label', required: true },
+        ]
+      ).slice(0, 4)) {
         subProps[sub.name] = toScalarFirebaseSchema(sub.type, sub.description, sub.enumValues);
         if (sub.required === false) {
           subOptional.push(sub.name);
@@ -108,14 +110,17 @@ export function buildJsonSchemaConstraint(
       properties[field.name] = {
         type: 'array',
         description: field.description,
+        maxItems: 8,
         items: { type: 'string' },
       };
     } else if (field.type === 'object_array') {
       const itemProperties: Record<string, Record<string, unknown>> = {};
       const itemRequired: string[] = [];
-      for (const sub of field.itemFields ?? [
-        { name: 'label', type: 'string' as const, description: 'Item label', required: true },
-      ]) {
+      for (const sub of (
+        field.itemFields ?? [
+          { name: 'label', type: 'string' as const, description: 'Item label', required: true },
+        ]
+      ).slice(0, 4)) {
         const subSchema: Record<string, unknown> = {
           type: sub.type,
           description: sub.description,
@@ -131,6 +136,7 @@ export function buildJsonSchemaConstraint(
       properties[field.name] = {
         type: 'array',
         description: field.description,
+        maxItems: 5,
         items: {
           type: 'object',
           properties: itemProperties,

@@ -213,12 +213,12 @@ function buildInjectedBridgeScript(gadgetId: string, instanceNonce: string): str
 
   const nanoFn = function(taskId, input) {
     const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.nano', { taskId: taskId, input: normalized });
+    return sendRpc('ai.nano', { taskId: taskId, input: normalized }, 120000);
   };
 
   const masterFn = function(taskId, input) {
     const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.master', { taskId: taskId, input: normalized });
+    return sendRpc('ai.master', { taskId: taskId, input: normalized }, 120000);
   };
 
   const osSdk = Object.freeze({

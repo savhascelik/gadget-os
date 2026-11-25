@@ -351,4 +351,68 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
     tabA.close();
     tabB.close();
   });
+
+  it('coalesces duplicate identical ai.nano RPC calls (singleflight) and blocks concurrent distinct GPU queue pileups', async () => {
+    const meshBus = new OsMeshBus('singleflight_test_channel');
+    const registry = new ToolRegistry();
+    let resolveGpu!: (val: { data: Record<string, unknown>; source: 'on_device'; latencyMs: number }) => void;
+    let executorCallCount = 0;
+
+    const slowNanoExecutor = vi.fn().mockImplementation(() => {
+      executorCallCount += 1;
+      return new Promise((res) => {
+        resolveGpu = res;
+      });
+    });
+
+    const p1 = dispatchGadgetRpcCall(
+      {
+        __osBridge: RPC_BRIDGE_CHANNEL,
+        direction: 'gadget_to_host',
+        instanceNonce: 'nonce_sf',
+        gadgetId: SAMPLE_GADGET.id,
+        requestId: 'req_1',
+        method: 'ai.nano',
+        params: { taskId: 'extract_tasks', input: { text: 'Same note' } },
+      },
+      { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
+    );
+
+    // Duplicate click with identical payload -> coalesces onto p1 without calling GPU twice!
+    const p2 = dispatchGadgetRpcCall(
+      {
+        __osBridge: RPC_BRIDGE_CHANNEL,
+        direction: 'gadget_to_host',
+        instanceNonce: 'nonce_sf',
+        gadgetId: SAMPLE_GADGET.id,
+        requestId: 'req_2',
+        method: 'ai.nano',
+        params: { taskId: 'extract_tasks', input: { text: 'Same note' } },
+      },
+      { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
+    );
+
+    // Concurrent distinct payload while GPU is busy -> rejected immediately instead of piling up queue
+    await expect(
+      dispatchGadgetRpcCall(
+        {
+          __osBridge: RPC_BRIDGE_CHANNEL,
+          direction: 'gadget_to_host',
+          instanceNonce: 'nonce_sf',
+          gadgetId: SAMPLE_GADGET.id,
+          requestId: 'req_3',
+          method: 'ai.nano',
+          params: { taskId: 'extract_tasks', input: { text: 'Different concurrent note' } },
+        },
+        { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
+      )
+    ).rejects.toThrow(/already running a task/i);
+
+    resolveGpu({ data: { ok: true }, source: 'on_device', latencyMs: 1200 });
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(executorCallCount).toBe(1);
+    expect(r1).toEqual(r2);
+
+    meshBus.close();
+  });
 });
