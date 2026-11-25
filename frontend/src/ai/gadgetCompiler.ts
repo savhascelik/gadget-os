@@ -29,22 +29,40 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function extractInlineScriptSource(htmlCode: string): string {
+  const scripts: string[] = [];
+  const re = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(htmlCode)) !== null) {
+    if (m[1]) scripts.push(m[1]);
+  }
+  return scripts.length > 0 ? scripts.join('\n') : htmlCode;
+}
+
 /**
- * Prunes unreferenced array/object_array schema fields when htmlCode explicitly reads
- * sibling fields by name, preventing obsolete v1 schema bloat from slowing 3B Nano runs.
+ * Prunes unreferenced array/object_array schema fields when inline <script> explicitly reads
+ * sibling fields by property name, preventing obsolete v1 schema bloat during refinement.
  */
 export function pruneDeadNanoTaskFields(
   nanoTasks: NanoTaskSpec[],
   htmlCode: string,
   maxFields: number
 ): NanoTaskSpec[] {
+  const scriptOnly = extractInlineScriptSource(htmlCode);
+  const usesDynamicObjectInspection =
+    /\bObject\.(?:keys|values|entries)\s*\(|\bJSON\.stringify\s*\(\s*[a-zA-Z_$][a-zA-Z0-9_$]*\.data\b/.test(
+      scriptOnly
+    );
+
   return nanoTasks.map((nt) => {
     const bounded = (nt.fields ?? []).slice(0, maxFields);
-    if (bounded.length <= 1 || !htmlCode.trim()) {
+    if (bounded.length <= 1 || !scriptOnly.trim() || usesDynamicObjectInspection) {
       return { ...nt, fields: bounded };
     }
     const referencedFlags = bounded.map((f) =>
-      new RegExp(`\\b${escapeRegExp(f.name)}\\b`).test(htmlCode)
+      new RegExp(`(?:\\.|\\[['"\`])${escapeRegExp(f.name)}\\b|\\b${escapeRegExp(f.name)}\\b`).test(
+        scriptOnly
+      )
     );
     const hasExplicitFieldAccess = referencedFlags.some(Boolean);
     if (!hasExplicitFieldAccess) {
@@ -62,6 +80,36 @@ export function pruneDeadNanoTaskFields(
       fields: pruned.length > 0 ? pruned : bounded.slice(0, 1),
     };
   });
+}
+
+type RawCompiledTool = Omit<DeclaredToolSpec, 'inputSchema'> & {
+  inputSchema?: DeclaredToolSpec['inputSchema'];
+  parameters?: Array<{
+    name: string;
+    type: 'string' | 'number' | 'integer' | 'boolean';
+    description: string;
+    required?: boolean;
+  }>;
+};
+
+function normalizeCompiledTool(dt: RawCompiledTool): DeclaredToolSpec {
+  const inputSchema: DeclaredToolSpec['inputSchema'] = { ...(dt.inputSchema ?? {}) };
+  for (const param of dt.parameters ?? []) {
+    if (param?.name && !inputSchema[param.name]) {
+      inputSchema[param.name] = {
+        type: param.type || 'string',
+        description: param.description || param.name,
+        required: param.required !== false,
+      };
+    }
+  }
+  return {
+    name: dt.name,
+    description: dt.description,
+    actionName: dt.actionName,
+    inputSchema,
+    jsImplementation: dt.jsImplementation,
+  };
 }
 
 export async function compileGadgetWithMaster(
@@ -117,12 +165,8 @@ export async function compileGadgetWithMaster(
     windowHeight?: number;
     nanoTasks: NanoTaskSpec[];
     masterTasks?: MasterTaskSpec[];
-    declaredTools?: Array<
-      Omit<DeclaredToolSpec, 'inputSchema'> & { inputSchema?: DeclaredToolSpec['inputSchema'] }
-    >;
-    synthesizedGlobalTools?: Array<
-      Omit<DeclaredToolSpec, 'inputSchema'> & { inputSchema?: DeclaredToolSpec['inputSchema'] }
-    >;
+    declaredTools?: RawCompiledTool[];
+    synthesizedGlobalTools?: RawCompiledTool[];
     inboxSchema?: GadgetSchemaField[];
     outboxSchema?: GadgetSchemaField[];
     architectSummary: GadgetSpec['architectSummary'];
@@ -135,22 +179,12 @@ export async function compileGadgetWithMaster(
     cfg.maxNanoSchemaFields
   );
 
-  const normalizedDeclaredTools: DeclaredToolSpec[] = (raw.declaredTools ?? []).map((dt) => ({
-    name: dt.name,
-    description: dt.description,
-    actionName: dt.actionName,
-    inputSchema: dt.inputSchema ?? {},
-    jsImplementation: dt.jsImplementation,
-  }));
+  const normalizedDeclaredTools: DeclaredToolSpec[] = (raw.declaredTools ?? []).map(
+    normalizeCompiledTool
+  );
 
   const synthesizedGlobalTools: DeclaredToolSpec[] = (raw.synthesizedGlobalTools ?? []).map(
-    (gt) => ({
-      name: gt.name,
-      description: gt.description,
-      actionName: gt.actionName,
-      inputSchema: gt.inputSchema ?? {},
-      jsImplementation: gt.jsImplementation,
-    })
+    normalizeCompiledTool
   );
 
   const gadget: GadgetSpec = {

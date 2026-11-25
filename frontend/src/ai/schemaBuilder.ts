@@ -52,7 +52,7 @@ export function buildFirebaseResponseSchema(
         field.itemFields ?? [
           { name: 'label', type: 'string' as const, description: 'Item label', required: true },
         ]
-      ).slice(0, 4)) {
+      ).slice(0, 8)) {
         subProps[sub.name] = toScalarFirebaseSchema(sub.type, sub.description, sub.enumValues);
         if (sub.required === false) {
           subOptional.push(sub.name);
@@ -110,7 +110,7 @@ export function buildJsonSchemaConstraint(
       properties[field.name] = {
         type: 'array',
         description: field.description,
-        maxItems: 8,
+        maxItems: 25,
         items: { type: 'string' },
       };
     } else if (field.type === 'object_array') {
@@ -120,7 +120,7 @@ export function buildJsonSchemaConstraint(
         field.itemFields ?? [
           { name: 'label', type: 'string' as const, description: 'Item label', required: true },
         ]
-      ).slice(0, 4)) {
+      ).slice(0, 8)) {
         const subSchema: Record<string, unknown> = {
           type: sub.type,
           description: sub.description,
@@ -136,7 +136,7 @@ export function buildJsonSchemaConstraint(
       properties[field.name] = {
         type: 'array',
         description: field.description,
-        maxItems: 5,
+        maxItems: 20,
         items: {
           type: 'object',
           properties: itemProperties,

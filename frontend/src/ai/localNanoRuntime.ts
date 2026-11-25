@@ -5,7 +5,7 @@ import {
 } from '../config/env';
 import { getEffectiveEnv } from '../config/runtimeKeys';
 
-const SUPPORTED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png']);
+const SUPPORTED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export interface BrowserLanguageModelSession {
   prompt(
@@ -64,7 +64,7 @@ export async function probeLocalNanoAvailability(): Promise<LocalNanoAvailabilit
 export function normalizeInlineImageData(
   imageBase64: string,
   explicitMimeType?: string
-): { mimeType: 'image/jpeg' | 'image/png'; data: string } {
+): { mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string } {
   let cleanBase64 = imageBase64.trim();
   let detectedMime = explicitMimeType?.trim().toLowerCase() ?? '';
 
@@ -74,18 +74,18 @@ export function normalizeInlineImageData(
     cleanBase64 = dataUrlMatch[2].trim();
   }
 
-  if (!detectedMime) {
+  if (!detectedMime || detectedMime === 'image/jpg') {
     detectedMime = 'image/jpeg';
   }
 
   if (!SUPPORTED_IMAGE_MIME_TYPES.has(detectedMime)) {
     throw new Error(
-      `Unsupported image MIME type "${detectedMime}". Only image/jpeg and image/png are supported by Gemini Nano.`
+      `Unsupported image MIME type "${detectedMime}". Supported formats are image/jpeg, image/png, and image/webp.`
     );
   }
 
   return {
-    mimeType: detectedMime as 'image/jpeg' | 'image/png',
+    mimeType: detectedMime as 'image/jpeg' | 'image/png' | 'image/webp',
     data: cleanBase64.replace(/\s+/g, ''),
   };
 }

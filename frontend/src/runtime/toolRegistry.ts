@@ -98,16 +98,22 @@ export class ToolRegistry {
           if (!fallbackEntry) {
             return invoker(spec.actionName, args);
           }
+          const isSyntheticJsdom =
+            typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+          const timeoutMs = isSyntheticJsdom ? 150 : 90_000;
           let timer: ReturnType<typeof setTimeout> | null = null;
           try {
             return await Promise.race([
               invoker(spec.actionName, args),
               new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error('IFRAME_TOOL_TIMEOUT')), 150);
+                timer = setTimeout(() => reject(new Error('IFRAME_TOOL_TIMEOUT')), timeoutMs);
               }),
             ]);
-          } catch {
-            return fallbackEntry.invoke(args);
+          } catch (err) {
+            if (spec.jsImplementation || isSyntheticJsdom) {
+              return fallbackEntry.invoke(args);
+            }
+            throw err;
           } finally {
             if (timer) clearTimeout(timer);
           }

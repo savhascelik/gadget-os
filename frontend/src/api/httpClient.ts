@@ -9,7 +9,7 @@ export interface ApiError extends Error {
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
-  timeoutMs = 3500
+  timeoutMs = 8000
 ): Promise<T> {
   const token = getStoredSessionToken();
   const headers = new Headers(init.headers ?? {});
@@ -21,7 +21,14 @@ export async function apiRequest<T>(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timeoutSec = Math.max(1, Math.round(timeoutMs / 1000));
+  const timeoutReason = new Error(
+    `Backend request timed out after ${timeoutSec}s (${path}).`
+  ) as ApiError;
+  timeoutReason.status = 408;
+  timeoutReason.code = 'REQUEST_TIMEOUT';
+
+  const timer = setTimeout(() => controller.abort(timeoutReason), timeoutMs);
   try {
     const response = await fetch(`${env.apiBaseUrl}${path}`, {
       ...init,
@@ -36,6 +43,11 @@ export async function apiRequest<T>(
       throw err;
     }
     return payload;
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw timeoutReason;
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }

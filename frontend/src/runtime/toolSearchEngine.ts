@@ -45,8 +45,8 @@ const STOP_WORDS = new Set([
 export function tokenizeToolText(text: string): string[] {
   return text
     .toLowerCase()
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .split(/[^a-z0-9]+/)
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .split(/[^\p{L}\p{N}]+/u)
     .map((t) => t.trim())
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 }

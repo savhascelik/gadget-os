@@ -81,11 +81,15 @@ export function buildMasterCompilerSchema(): ObjectSchema {
       name: Schema.string({ description: 'Dot-namespaced tool name, e.g. receipts.extract' }),
       description: Schema.string({ description: 'What capability this tool exposes to the OS' }),
       actionName: Schema.string({ description: 'Action identifier handled inside the Gadget or JS body' }),
+      parameters: Schema.array({
+        description: 'Typed input parameters accepted when OS Code Mode calls this tool',
+        items: itemSubFieldSchema,
+      }),
       jsImplementation: Schema.string({
         description: 'Optional standalone async JS function body if defining a Global Utility Tool',
       }),
     },
-    optionalProperties: ['jsImplementation'],
+    optionalProperties: ['parameters', 'jsImplementation'],
   });
 
   return Schema.object({

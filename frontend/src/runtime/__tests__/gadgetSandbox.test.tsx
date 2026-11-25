@@ -358,16 +358,16 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
     tabB.close();
   });
 
-  it('coalesces duplicate identical ai.nano RPC calls (singleflight) and blocks concurrent distinct GPU queue pileups', async () => {
+  it('coalesces duplicate identical ai.nano RPC calls (singleflight), allows up to 3 queued stream frames, and blocks runaway loops (>3)', async () => {
     const meshBus = new OsMeshBus('singleflight_test_channel');
     const registry = new ToolRegistry();
-    let resolveGpu!: (val: { data: Record<string, unknown>; source: 'on_device'; latencyMs: number }) => void;
+    const resolvers: Array<(val: { data: Record<string, unknown>; source: 'on_device'; latencyMs: number }) => void> = [];
     let executorCallCount = 0;
 
     const slowNanoExecutor = vi.fn().mockImplementation(() => {
       executorCallCount += 1;
       return new Promise((res) => {
-        resolveGpu = res;
+        resolvers.push(res);
       });
     });
 
@@ -398,7 +398,33 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
       { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
     );
 
-    // Concurrent distinct payload while GPU is busy -> rejected immediately instead of piling up queue
+    // 2nd and 3rd distinct stream frames queue smoothly without throwing an error!
+    const pFrame2 = dispatchGadgetRpcCall(
+      {
+        __osBridge: RPC_BRIDGE_CHANNEL,
+        direction: 'gadget_to_host',
+        instanceNonce: 'nonce_sf',
+        gadgetId: SAMPLE_GADGET.id,
+        requestId: 'req_3',
+        method: 'ai.nano',
+        params: { taskId: 'extract_tasks', input: { text: 'Stream frame 2' } },
+      },
+      { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
+    );
+    const pFrame3 = dispatchGadgetRpcCall(
+      {
+        __osBridge: RPC_BRIDGE_CHANNEL,
+        direction: 'gadget_to_host',
+        instanceNonce: 'nonce_sf',
+        gadgetId: SAMPLE_GADGET.id,
+        requestId: 'req_4',
+        method: 'ai.nano',
+        params: { taskId: 'extract_tasks', input: { text: 'Stream frame 3' } },
+      },
+      { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
+    );
+
+    // 4th distinct concurrent pileup (runaway loop) -> rejected cleanly!
     await expect(
       dispatchGadgetRpcCall(
         {
@@ -406,17 +432,19 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
           direction: 'gadget_to_host',
           instanceNonce: 'nonce_sf',
           gadgetId: SAMPLE_GADGET.id,
-          requestId: 'req_3',
+          requestId: 'req_5',
           method: 'ai.nano',
-          params: { taskId: 'extract_tasks', input: { text: 'Different concurrent note' } },
+          params: { taskId: 'extract_tasks', input: { text: 'Runaway frame 4' } },
         },
         { gadget: SAMPLE_GADGET, meshBus, toolRegistry: registry, nanoExecutor: slowNanoExecutor }
       )
-    ).rejects.toThrow(/already running a task/i);
+    ).rejects.toThrow(/3 tasks queued/i);
 
-    resolveGpu({ data: { ok: true }, source: 'on_device', latencyMs: 1200 });
-    const [r1, r2] = await Promise.all([p1, p2]);
-    expect(executorCallCount).toBe(1);
+    expect(executorCallCount).toBe(3);
+    for (const r of resolvers) {
+      r({ data: { ok: true }, source: 'on_device', latencyMs: 400 });
+    }
+    const [r1, r2] = await Promise.all([p1, p2, pFrame2, pFrame3]);
     expect(r1).toEqual(r2);
 
     meshBus.close();

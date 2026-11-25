@@ -15,6 +15,11 @@ export interface CodeModeToolAdapter {
     description: string;
     inputSchema: Record<string, { type: string; description: string; required?: boolean }>;
   }>;
+  listTools?(): Array<{
+    name: string;
+    description: string;
+    inputSchema: Record<string, { type: string; description: string; required?: boolean }>;
+  }>;
   callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
   emitBusEvent?(topic: string, payload: unknown): void;
 }
@@ -40,7 +45,18 @@ export async function runGlobalCodeMode(
     throw new Error('Global Code Mode command must not be empty.');
   }
 
-  const topTools = registry.searchTools(trimmed, 5);
+  const matched = registry.searchTools(trimmed, 6);
+  const topTools = [...matched];
+  if (topTools.length < 6 && typeof registry.listTools === 'function') {
+    const seen = new Set(topTools.map((t) => t.name));
+    for (const candidate of registry.listTools()) {
+      if (topTools.length >= 8) break;
+      if (!seen.has(candidate.name)) {
+        seen.add(candidate.name);
+        topTools.push(candidate);
+      }
+    }
+  }
   const toolsPromptBlock = topTools
     .map((t) => `- ${t.name}: ${t.description} | args=${JSON.stringify(t.inputSchema)}`)
     .join('\n');

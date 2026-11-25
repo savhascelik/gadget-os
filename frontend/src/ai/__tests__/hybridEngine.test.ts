@@ -303,7 +303,12 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     expect(progressSteps).toContain(100);
   });
 
-  it('rejects unsupported image MIME types for inlineData', () => {
+  it('accepts image/webp & image/jpg and rejects unsupported image MIME types for inlineData', () => {
+    const webp = normalizeInlineImageData('data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=');
+    expect(webp.mimeType).toBe('image/webp');
+    const jpgAlias = normalizeInlineImageData('data:image/jpg;base64,/9j/4AAQSkZJRg==');
+    expect(jpgAlias.mimeType).toBe('image/jpeg');
+
     expect(() => normalizeInlineImageData('data:image/gif;base64,R0lGODlhAQABAAAAACw=')).toThrow(
       /Unsupported image MIME type/i
     );
@@ -415,22 +420,111 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     );
     expect(pruned[0].fields.map((f) => f.name)).toEqual(['topicTitle', 'targetGoal']);
 
-    // Case 2: htmlCode passes generic res.data without naming specific fields -> nothing pruned!
+    // Case 2: htmlCode has English word "topicTitle" in HTML <h1>, while <script> inspects Object.values(res.data) -> nothing pruned!
     const preserved = pruneDeadNanoTaskFields(
       rawTasks,
-      '<script>window.os.bus.emit("lesson.ready", res.data);</script>',
+      '<h1>topicTitle</h1><script>const vals = Object.values(res.data); window.os.bus.emit("lesson.ready", vals);</script>',
       6
     );
     expect(preserved[0].fields).toHaveLength(3);
 
-    // Case 3: JSON schema constraint bounds maxItems=5 and <=4 itemFields for 3B SLM speed
+    // Case 3: JSON schema constraint supports up to maxItems=20 and <=8 itemFields without silent 4-field truncation
     const constraint = buildJsonSchemaConstraint(rawTasks[0].fields, { maxFields: 6 }) as {
       properties: Record<string, { maxItems?: number; items?: { properties?: Record<string, unknown> } }>;
     };
-    expect(constraint.properties.unusedLegacyActivities.maxItems).toBe(5);
+    expect(constraint.properties.unusedLegacyActivities.maxItems).toBe(20);
     expect(
       Object.keys(constraint.properties.unusedLegacyActivities.items?.properties ?? {})
-    ).toHaveLength(4);
+    ).toHaveLength(5);
+  });
+
+  it('maps compiled tool parameters into inputSchema and backfills registered tools for non-English (Turkish) Code Mode prompts', async () => {
+    setModelProviderForTesting({
+      getModel() {
+        return {
+          generateContent: vi.fn().mockResolvedValue({
+            response: {
+              text: () =>
+                JSON.stringify({
+                  title: 'Live Chat Analyzer',
+                  subtitle: 'Extracts live stream questions',
+                  slug: 'live-chat-analyzer',
+                  iconName: 'MessageSquare',
+                  nanoTasks: [],
+                  declaredTools: [
+                    {
+                      name: 'chat.filterQuestions',
+                      description: 'Filter viewer questions from chat lines',
+                      actionName: 'filterQuestions',
+                      parameters: [
+                        { name: 'rawLines', type: 'string', description: 'Newline-separated chat messages', required: true },
+                      ],
+                    },
+                  ],
+                  architectSummary: {
+                    deterministicJs: 'Deduplication',
+                    taughtToNano: 'Question tagging',
+                    reservedForMaster: 'None',
+                  },
+                  htmlCode: '<div>Chat</div>',
+                }),
+            },
+          }),
+        } as unknown as GenerativeModel;
+      },
+    });
+
+    const compiled = await compileGadgetWithMaster('Build live chat analyzer', { cfg: TEST_ENV });
+    expect(compiled.gadget.declaredTools[0].inputSchema).toEqual({
+      rawLines: {
+        type: 'string',
+        description: 'Newline-separated chat messages',
+        required: true,
+      },
+    });
+
+    // Turkish Code Mode prompt ("Fişteki toplam tutarı hesapla") with English tool registry -> backfills listTools() so LLM still sees tools!
+    const registry = new ToolRegistry();
+    registry.registerGlobalTool(
+      {
+        name: 'receipts.calculateTotal',
+        description: 'Compute total amount with tax',
+        actionName: 'calc',
+        inputSchema: { subtotal: { type: 'number', description: 'Subtotal', required: true } },
+      },
+      async (args) => ({ total: Number(args.subtotal) * 1.18 })
+    );
+
+    let capturedSystemPrompt = '';
+    setModelProviderForTesting({
+      getModel(params) {
+        capturedSystemPrompt = String((params as HybridParams).inCloudParams?.systemInstruction ?? '');
+        return {
+          generateContent: vi.fn().mockResolvedValue({
+            response: {
+              text: () =>
+                JSON.stringify({
+                  planSummary: 'Toplam hesaplandı.',
+                  matchedToolNames: ['receipts.calculateTotal'],
+                  asyncJsBody: 'return await tools.call("receipts.calculateTotal", { subtotal: 100 });',
+                }),
+            },
+          }),
+        } as unknown as GenerativeModel;
+      },
+    });
+
+    const trRes = await runGlobalCodeMode(
+      'Fişteki toplam tutarı hesapla',
+      {
+        searchTools: (q, lim) => registry.searchTools(q, lim),
+        listTools: () => registry.listTools(),
+        callTool: (n, a) => registry.callTool(n, a),
+      },
+      { cfg: TEST_ENV }
+    );
+    expect(capturedSystemPrompt).toContain('receipts.calculateTotal');
+    expect(trRes.output).toEqual({ total: 118 });
   });
 
   it('cascades gracefully: Firebase 403 -> window.LanguageModel ($0) -> /api/v1/ai/cloud nano_fallback for VIPs, or opens Chrome Flags Guide for guests', async () => {

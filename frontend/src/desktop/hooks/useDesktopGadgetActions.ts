@@ -136,6 +136,7 @@ export function useDesktopGadgetActions(params: {
         command,
         {
           searchTools: (q, lim) => toolRegistry.searchTools(q, lim),
+          listTools: () => toolRegistry.listTools(),
           callTool: (name, args) => toolRegistry.callTool(name, args),
           emitBusEvent: (topic, payload) => meshBus.emit(topic, payload),
         },

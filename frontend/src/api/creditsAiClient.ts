@@ -179,7 +179,7 @@ export async function callServerCloudAi(
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    30000
+    180000
   );
   if (res.usage?.walletAfter) {
     notifyWalletUpdated(res.usage.walletAfter);

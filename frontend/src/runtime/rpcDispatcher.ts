@@ -48,13 +48,12 @@ export interface GadgetRpcDispatchDeps {
   ) => Promise<InferenceExecutionResult>;
 }
 
-const activeGadgetNanoFlight = new Map<
-  string,
-  { signature: string; promise: Promise<InferenceExecutionResult> }
->();
+const MAX_QUEUED_NANO_PER_GADGET = 3;
+
+const activeGadgetNanoFlights = new Map<string, Map<string, Promise<InferenceExecutionResult>>>();
 
 export function clearActiveNanoFlightForTesting(): void {
-  activeGadgetNanoFlight.clear();
+  activeGadgetNanoFlights.clear();
 }
 
 export async function dispatchGadgetRpcCall(
@@ -74,14 +73,21 @@ export async function dispatchGadgetRpcCall(
 
       const flightKey = gadget.id;
       const callSignature = `${taskId}:${JSON.stringify(input)}`;
-      const existingFlight = activeGadgetNanoFlight.get(flightKey);
-      if (existingFlight) {
-        if (existingFlight.signature === callSignature) {
-          // Singleflight: coalesce duplicate button clicks onto the active GPU promise
-          return existingFlight.promise;
-        }
+      let gadgetFlights = activeGadgetNanoFlights.get(flightKey);
+      if (!gadgetFlights) {
+        gadgetFlights = new Map();
+        activeGadgetNanoFlights.set(flightKey, gadgetFlights);
+      }
+
+      const identicalFlight = gadgetFlights.get(callSignature);
+      if (identicalFlight) {
+        // Singleflight: coalesce identical duplicate clicks onto the active promise
+        return identicalFlight;
+      }
+
+      if (gadgetFlights.size >= MAX_QUEUED_NANO_PER_GADGET) {
         throw new Error(
-          'Local Gemini Nano is already running a task in this Gadget. Please wait for completion.'
+          `Local Gemini Nano already has ${MAX_QUEUED_NANO_PER_GADGET} tasks queued in this Gadget. Please await completion before sending more.`
         );
       }
 
@@ -93,13 +99,14 @@ export async function dispatchGadgetRpcCall(
               masterEscalationTask: gadget.masterTasks[0],
             })
       ).finally(() => {
-        activeGadgetNanoFlight.delete(flightKey);
+        const map = activeGadgetNanoFlights.get(flightKey);
+        if (map) {
+          map.delete(callSignature);
+          if (map.size === 0) activeGadgetNanoFlights.delete(flightKey);
+        }
       });
 
-      activeGadgetNanoFlight.set(flightKey, {
-        signature: callSignature,
-        promise: execPromise,
-      });
+      gadgetFlights.set(callSignature, execPromise);
 
       const res = await execPromise;
 
