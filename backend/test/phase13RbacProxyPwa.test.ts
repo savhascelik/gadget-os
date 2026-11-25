@@ -261,6 +261,32 @@ describe('Phase 13 — Permission-Driven RBAC, Idempotent Invite Sessions, Nginx
       'https://api.example.org/api/v1/pwa/receipt-splitter/icon-192.png'
     );
 
+    // Reverse-proxy internal container URL (http://backend:8787) + X-Forwarded-Proto/Host resolves external HTTPS origin
+    const proxiedRes = await app.request(
+      'http://backend:8787/api/v1/pwa/receipt-splitter/manifest.webmanifest?origin=https%3A%2F%2Fgadget-os.web.app',
+      {
+        headers: {
+          Host: 'backend:8787',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'api.gadget-os.org',
+        },
+      }
+    );
+    expect(proxiedRes.status).toBe(200);
+    const proxiedManifest = await proxiedRes.json();
+    expect(proxiedManifest.icons[0].src).toBe(
+      'https://api.gadget-os.org/api/v1/pwa/receipt-splitter/icon-192.png'
+    );
+    expect(proxiedManifest.icons[0].src).not.toContain('backend:8787');
+
+    // Verify frontend <link rel="manifest"> uses crossorigin="anonymous" (never "use-credentials")
+    const pwaHookSrc = fs.readFileSync(
+      path.join(REPO_ROOT, 'frontend', 'src', 'pwa', 'usePwaInstallPrompt.ts'),
+      'utf8'
+    );
+    expect(pwaHookSrc).toContain("isCrossOrigin ? 'anonymous' : undefined");
+    expect(pwaHookSrc).not.toContain('use-credentials');
+
     // Untrusted ?origin=https://evil.attacker.tld is ignored and falls back to relative path
     const untrustedRes = await app.request(
       'https://api.example.org/api/v1/pwa/receipt-splitter/manifest.webmanifest?origin=https%3A%2F%2Fevil.attacker.tld'

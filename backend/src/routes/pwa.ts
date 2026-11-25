@@ -98,6 +98,31 @@ function resolveValidatedPwaOrigin(rawOrigin: string | undefined, cfg: BackendEn
   return allowed.includes(origin) ? origin : null;
 }
 
+function resolvePublicRequestOrigin(c: {
+  req: { url: string; header: (name: string) => string | undefined };
+}): string {
+  let urlProto = 'http';
+  let urlOrigin = '';
+  try {
+    const u = new URL(c.req.url);
+    urlProto = u.protocol.replace(/:$/, '') || 'http';
+    urlOrigin = u.origin;
+  } catch {
+    // Ignore malformed internal URL
+  }
+
+  const fwdProto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const proto = fwdProto === 'https' || fwdProto === 'http' ? fwdProto : urlProto;
+  const rawHost = (c.req.header('x-forwarded-host') ?? c.req.header('host') ?? '')
+    .split(',')[0]
+    .trim();
+
+  if (rawHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost)) {
+    return `${proto}://${rawHost}`;
+  }
+  return urlOrigin;
+}
+
 export function createPwaRoutes(db: AppDatabase, cfg: BackendEnv) {
   const pwaRouter = new Hono<{ Variables: AuthVariables }>();
 
@@ -144,13 +169,7 @@ export function createPwaRoutes(db: AppDatabase, cfg: BackendEnv) {
       : `Standalone Hybrid AI Gadget on ${cfg.appName}`;
     const encodedSlug = encodeURIComponent(slug);
     const validAppOrigin = resolveValidatedPwaOrigin(c.req.query('origin'), cfg);
-    const reqOrigin = (() => {
-      try {
-        return new URL(c.req.url).origin;
-      } catch {
-        return '';
-      }
-    })();
+    const reqOrigin = resolvePublicRequestOrigin(c);
     const appPrefix = validAppOrigin ?? '';
     const iconPrefix = validAppOrigin && reqOrigin ? reqOrigin : '';
 

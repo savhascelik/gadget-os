@@ -124,7 +124,7 @@ export function usePwaInstallPrompt(slug: string): PwaInstallState {
     if (typeof document === 'undefined') return;
 
     const cleanups = [
-      upsertHeadLink('manifest', manifestHref, isCrossOrigin ? 'use-credentials' : undefined),
+      upsertHeadLink('manifest', manifestHref, isCrossOrigin ? 'anonymous' : undefined),
       upsertHeadLink('apple-touch-icon', appleTouchIconHref),
       upsertHeadMeta('theme-color', '#10B981'),
       upsertHeadMeta('apple-mobile-web-app-capable', 'yes'),
