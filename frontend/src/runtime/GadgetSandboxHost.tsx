@@ -219,7 +219,8 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
             ref={iframeRef}
             title={gadget.title}
             data-theme={theme}
-            sandbox="allow-scripts"
+            sandbox="allow-scripts allow-downloads"
+            allow="display-capture *; camera *; microphone *; clipboard-write *; fullscreen *"
             srcDoc={srcDoc}
             className={resolvedIframeClass}
           />

@@ -111,8 +111,14 @@ describe('Strict CSP, Anti-Slop CSS & Iframe Document Builder', () => {
     );
 
     const iframe = screen.getByTitle('Note Action Extractor') as HTMLIFrameElement;
-    expect(iframe.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(iframe.getAttribute('sandbox')).toContain('allow-scripts');
+    expect(iframe.getAttribute('sandbox')).toContain('allow-downloads');
     expect(iframe.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect(iframe.getAttribute('allow')).toContain('display-capture *');
+    expect(iframe.getAttribute('allow')).toContain('camera *');
+    expect(iframe.getAttribute('allow')).toContain('microphone *');
+    expect(STRICT_GADGET_CSP).toContain('media-src data: blob: mediastream:');
+    expect(STRICT_GADGET_CSP).toContain('worker-src blob:');
 
     // Verify Gadget's declared tool was automatically registered in Central Tool Registry
     expect(registry.hasTool('notes.addItem')).toBe(true);

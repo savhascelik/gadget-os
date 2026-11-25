@@ -34,6 +34,7 @@ export function buildArchitectSystemPrompt(
     '- Always use CSS theme variables (--os-bg, --os-surface, --os-surface-subtle, --os-surface-elevated, --os-input-bg, --os-border, --os-text, --os-text-secondary, --os-accent, --os-emerald, --os-amber) so both Light and Dark mode look native and high-contrast; never hardcode dark-only or light-only page backgrounds.',
     '- Strictly forbid AI-slop cliches: NO neon purple/pink/cyan gradients (#8b5cf6, #ec4899), NO glowing cyberpunk borders, NO badge/pill clutter (at most 1-2 functional status pills), NO fake placeholder statistics/ratings, NO emojis anywhere, and NO alert()/confirm()/prompt().',
     '- Never make external fetch() or XMLHttpRequest calls (blocked by strict CSP connect-src none).',
+    '- Full Standard Browser Web APIs Unlocked: Standard client-side Web APIs — including Canvas 2D/WebGL, Web Audio, SpeechSynthesis, FileReader, Blob <a download>, Web Workers, and navigator.mediaDevices (getDisplayMedia / getUserMedia piped into <video> / <audio> / <canvas>) — run natively inside htmlCode. For continuous streams or timers, always await the previous window.os.ai.nano(...) call before sending the next frame/chunk.',
     '',
     registeredToolsSummary
       ? `CURRENTLY REGISTERED OS TOOLS (you may call these via window.os.tools.call):\n${registeredToolsSummary}`

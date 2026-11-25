@@ -7,7 +7,7 @@ import type { MeshEventMeta } from './meshBus';
 export { buildInjectedBridgeScript, RPC_BRIDGE_CHANNEL };
 
 export const STRICT_GADGET_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'";
+  "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob: mediastream:; font-src data:; worker-src blob:; connect-src 'none'";
 
 export type GadgetRpcMethod =
   | 'ai.nano'
