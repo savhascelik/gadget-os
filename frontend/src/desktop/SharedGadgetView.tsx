@@ -1,27 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  GitFork,
-  Layers,
-  Loader2,
-  Moon,
-  Sliders,
-  Sun,
-} from 'lucide-react';
-import {
-  backendClient,
-  type DesktopGadgetRecord,
-  type SharedGadgetPayload,
-} from '../api/backendClient';
+import { ArrowLeft, GitFork, Layers, Loader2, Moon, Sliders, Sun } from 'lucide-react';
+import { backendClient, type DesktopGadgetRecord, type SharedGadgetPayload } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import { DEFAULT_GADGETS } from '../gadgets';
 import type { UiDictionary } from '../i18n/en';
-import {
-  GadgetSandboxHost,
-  globalMeshBus,
-  globalToolRegistry,
-  type SandboxActivityState,
-} from '../runtime';
+import { GadgetSandboxHost, globalMeshBus, globalToolRegistry, type SandboxActivityState } from '../runtime';
 import { GadgetIcon } from './GadgetIcon';
 import { InspectBrainDrawer } from './InspectBrainDrawer';
 

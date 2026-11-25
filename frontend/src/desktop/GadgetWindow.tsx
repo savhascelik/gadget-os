@@ -13,6 +13,7 @@ import {
   type GadgetSandboxHostProps,
   type MeshEventMeta,
   type OsMeshBus,
+  type ProducedGadgetOutput,
   type SandboxActivityState,
   type ToolRegistry,
 } from '../runtime';
@@ -82,6 +83,7 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
   const [inboxOpen, setInboxOpen] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
+  const [latestOutput, setLatestOutput] = useState<ProducedGadgetOutput | null>(null);
   const [shareInfo, setShareInfo] = useState<ShareBannerInfo | null>(null);
 
   const { windowState, spec } = record;
@@ -98,9 +100,11 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
 
   const inbox = useGadgetInbox({
     record,
+    installedGadgets,
     meshBus,
     cfg,
     pinnedBusSourceGadgetId,
+    latestProducedOutput: latestOutput,
     onDeliverToSandbox: handleDeliverToSandbox,
     nanoExecutor,
   });
@@ -215,14 +219,23 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           installedGadgets={installedGadgets}
           theme={theme}
           items={inbox.items}
+          nowMs={inbox.nowMs}
           effectiveSchema={inbox.effectiveSchema}
           autoProcess={inbox.autoProcess}
           pendingCount={inbox.pendingCount}
+          staleCount={inbox.staleCount}
+          freshPendingCount={inbox.freshPendingCount}
+          latestProducedOutput={latestOutput}
+          autoForwardTargetId={inbox.autoForwardTargetId}
+          lastSentReceipt={inbox.lastSentReceipt}
           onToggleAutoProcess={inbox.setAutoProcess}
           onAcceptItem={inbox.acceptItem}
           onAcceptAll={inbox.acceptAll}
           onDismissItem={inbox.dismissItem}
+          onDismissStale={inbox.dismissStale}
           onClearResolved={inbox.clearResolved}
+          onChangeAutoForwardTarget={inbox.setAutoForwardTargetId}
+          onSendLatestOutput={inbox.sendLatestOutput}
           onSendOutbox={inbox.sendOutboxMessage}
         />
       )}
@@ -252,6 +265,7 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           interceptCrossGadgetBusToInbox
           onInboxDelivered={onInboxDelivered}
           onActivityChange={handleActivity}
+          onOutputProduced={setLatestOutput}
           isAutoHealing={isRefining}
           onAutoHealRuntimeError={(errMsg) =>
             handleRefine(

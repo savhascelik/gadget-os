@@ -11,7 +11,11 @@ import {
   type GadgetRpcResponse,
 } from './iframeDocument';
 import type { OsMeshBus } from './meshBus';
-import { dispatchGadgetRpcCall, type SandboxActivityState } from './rpcDispatcher';
+import {
+  dispatchGadgetRpcCall,
+  type ProducedGadgetOutput,
+  type SandboxActivityState,
+} from './rpcDispatcher';
 import type { ToolRegistry } from './toolRegistry';
 
 export interface UseSandboxRpcBridgeParams {
@@ -21,6 +25,7 @@ export interface UseSandboxRpcBridgeParams {
   meshBus: OsMeshBus;
   toolRegistry: ToolRegistry;
   onActivityChange?: (activity: SandboxActivityState) => void;
+  onOutputProduced?: (output: ProducedGadgetOutput) => void;
   onRuntimeError?: (message: string) => void;
   onShowRuntimeBanner: (message: string) => void;
   nanoExecutor?: (g: GadgetSpec, taskId: string, input: NanoTaskInput) => Promise<InferenceExecutionResult>;
@@ -34,6 +39,7 @@ export function useSandboxRpcBridge({
   meshBus,
   toolRegistry,
   onActivityChange,
+  onOutputProduced,
   onRuntimeError,
   onShowRuntimeBanner,
   nanoExecutor,
@@ -44,6 +50,7 @@ export function useSandboxRpcBridge({
     meshBus,
     toolRegistry,
     onActivityChange,
+    onOutputProduced,
     onRuntimeError,
     onShowRuntimeBanner,
     nanoExecutor,
@@ -142,6 +149,7 @@ export function useSandboxRpcBridge({
           meshBus: currentDeps.meshBus,
           toolRegistry: currentDeps.toolRegistry,
           onActivityChange: currentDeps.onActivityChange,
+          onOutputProduced: currentDeps.onOutputProduced,
           onRuntimeError: (msg) => {
             currentDeps.onShowRuntimeBanner(msg);
             currentDeps.onRuntimeError?.(msg);

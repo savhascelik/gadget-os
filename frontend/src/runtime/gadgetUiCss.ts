@@ -308,8 +308,5 @@ body {
   border-bottom: 1px solid var(--os-table-divider);
   color: var(--os-text);
 }
-
-.os-table tr:last-child td {
-  border-bottom: none;
-}
+.os-table tr:last-child td { border-bottom: none; }
 `.trim();

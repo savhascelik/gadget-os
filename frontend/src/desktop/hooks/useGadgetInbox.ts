@@ -5,231 +5,274 @@ import {
   adaptIncomingPayloadToSchema,
   resolveEffectiveInboxSchema,
   type GadgetSandboxHostProps,
-  type InboxAdaptationMode,
   type MeshEventMeta,
   type OsMeshBus,
+  type ProducedGadgetOutput,
 } from '../../runtime';
+import {
+  canonicalPayloadHash,
+  INBOX_EXPIRE_AFTER_MS,
+  isInboxItemStale,
+  shouldAcceptIncomingBusMessage,
+  upsertIncomingInboxMessage,
+  type InboxItemStatus,
+  type InboxMessageItem,
+} from '../inboxLifecycle';
 
-export type InboxItemStatus = 'pending' | 'adapting' | 'delivered' | 'dismissed' | 'error';
+export type { InboxItemStatus, InboxMessageItem };
 
-export interface InboxMessageItem {
-  id: string;
-  topic: string;
-  rawPayload: unknown;
-  meta: MeshEventMeta;
-  adaptedPayload?: Record<string, unknown>;
-  adaptationMode?: InboxAdaptationMode;
-  latencyMs?: number;
-  status: InboxItemStatus;
-  senderTitle: string;
-  senderSlug: string;
+export interface OutboxSentReceipt {
+  targetLabel: string;
   timestamp: number;
-  errorMessage?: string;
 }
 
 export interface UseGadgetInboxParams {
   record: DesktopGadgetRecord;
+  installedGadgets?: DesktopGadgetRecord[];
   meshBus: OsMeshBus;
   cfg: FrontendEnv;
   pinnedBusSourceGadgetId?: string | null;
+  latestProducedOutput?: ProducedGadgetOutput | null;
   onDeliverToSandbox: (adaptedData: Record<string, unknown>, meta: MeshEventMeta) => void;
   nanoExecutor?: GadgetSandboxHostProps['nanoExecutor'];
 }
 
-function autoProcessKey(gadgetId: string): string {
-  return `gadgetos:inbox_autoprocess:${gadgetId}`;
+const AUTO_PROCESS_KEY = (id: string) => `gadgetos:inbox_autoprocess:${id}`;
+const AUTO_FORWARD_KEY = (id: string) => `gadgetos:outbox_autoforward:${id}`;
+
+function readStorageItem(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key)?.trim() || null : null;
+  } catch {
+    return null;
+  }
 }
 
-function readPersistedAutoProcess(gadgetId: string): boolean {
+function writeStorageItem(key: string, value: string | null): void {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(autoProcessKey(gadgetId)) === 'true';
+    if (typeof localStorage === 'undefined') return;
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
   } catch {
-    return false;
+    // Ignore storage quota or sandbox restrictions
   }
+}
+
+function parseOutboxDraft(trimmed: string): unknown {
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return { text: trimmed };
+    }
+  }
+  return { text: trimmed };
 }
 
 export function useGadgetInbox({
   record,
+  installedGadgets = [],
   meshBus,
   cfg,
   pinnedBusSourceGadgetId = null,
+  latestProducedOutput = null,
   onDeliverToSandbox,
   nanoExecutor,
 }: UseGadgetInboxParams) {
-  const [autoProcess, setAutoProcessState] = useState<boolean>(() => readPersistedAutoProcess(record.id));
+  const [autoProcess, setAutoProcessState] = useState<boolean>(
+    () => readStorageItem(AUTO_PROCESS_KEY(record.id)) === 'true'
+  );
+  const [autoForwardTargetId, setAutoForwardState] = useState<string | null>(() =>
+    readStorageItem(AUTO_FORWARD_KEY(record.id))
+  );
   const [items, setItems] = useState<InboxMessageItem[]>([]);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [lastSentReceipt, setLastSentReceipt] = useState<OutboxSentReceipt | null>(null);
+
+  const itemsRef = useRef<InboxMessageItem[]>(items);
+  const commitItems = useCallback((updater: (prev: InboxMessageItem[]) => InboxMessageItem[]) => {
+    const next = updater(itemsRef.current);
+    itemsRef.current = next;
+    setItems(next);
+    return next;
+  }, []);
 
   useEffect(() => {
-    setAutoProcessState(readPersistedAutoProcess(record.id));
+    setAutoProcessState(readStorageItem(AUTO_PROCESS_KEY(record.id)) === 'true');
+    setAutoForwardState(readStorageItem(AUTO_FORWARD_KEY(record.id)));
   }, [record.id]);
 
   const setAutoProcess = useCallback(
     (next: boolean) => {
       setAutoProcessState(next);
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(autoProcessKey(record.id), next ? 'true' : 'false');
-        }
-      } catch {
-        // Ignore storage write restrictions
-      }
+      writeStorageItem(AUTO_PROCESS_KEY(record.id), next ? 'true' : 'false');
+    },
+    [record.id]
+  );
+
+  const setAutoForwardTargetId = useCallback(
+    (nextTargetId: string | null) => {
+      const clean = nextTargetId?.trim() || null;
+      setAutoForwardState(clean);
+      writeStorageItem(AUTO_FORWARD_KEY(record.id), clean);
     },
     [record.id]
   );
 
   const effectiveSchema = useMemo(() => resolveEffectiveInboxSchema(record.spec), [record.spec]);
+  const resolveTargetLabel = useCallback(
+    (targetId: string | null, explicitLabel?: string): string => {
+      if (explicitLabel?.trim()) return explicitLabel.trim();
+      if (!targetId) return 'All Open Apps';
+      return installedGadgets.find((g) => g.id === targetId || g.slug === targetId)?.title ?? targetId;
+    },
+    [installedGadgets]
+  );
 
-  const liveRef = useRef({
-    record,
-    cfg,
-    autoProcess,
-    pinnedBusSourceGadgetId,
-    effectiveSchema,
-    onDeliverToSandbox,
-    nanoExecutor,
-  });
-  liveRef.current = {
-    record,
-    cfg,
-    autoProcess,
-    pinnedBusSourceGadgetId,
-    effectiveSchema,
-    onDeliverToSandbox,
-    nanoExecutor,
-  };
-
-  const executeAdaptAndDeliver = useCallback(async (targetItem: InboxMessageItem) => {
-    setItems((prev) =>
-      prev.map((it) => (it.id === targetItem.id ? { ...it, status: 'adapting', errorMessage: undefined } : it))
-    );
-
-    const { record: rec, cfg: envCfg, effectiveSchema: schema, onDeliverToSandbox: deliver, nanoExecutor: customNano } =
-      liveRef.current;
-
-    try {
-      const adapted = await adaptIncomingPayloadToSchema(targetItem.rawPayload, schema, {
-        cfg: envCfg,
-        nanoRunner: customNano
-          ? (task, input) => customNano(rec.spec, task.id, input)
-          : undefined,
-      });
-
-      deliver(adapted.adaptedData, targetItem.meta);
-
-      setItems((prev) =>
-        prev.map((it) =>
-          it.id === targetItem.id
-            ? {
-                ...it,
-                status: 'delivered',
-                adaptedPayload: adapted.adaptedData,
-                adaptationMode: adapted.mode,
-                latencyMs: adapted.latencyMs,
-              }
-            : it
-        )
-      );
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      setItems((prev) =>
-        prev.map((it) => (it.id === targetItem.id ? { ...it, status: 'error', errorMessage } : it))
-      );
-    }
-  }, []);
+  const liveDeps = { record, cfg, autoProcess, autoForwardTargetId, pinnedBusSourceGadgetId, effectiveSchema, onDeliverToSandbox, nanoExecutor, resolveTargetLabel };
+  const liveRef = useRef(liveDeps);
+  liveRef.current = liveDeps;
 
   useEffect(() => {
-    const unsubscribe = meshBus.on('*', (payload, meta) => {
-      const { record: rec, pinnedBusSourceGadgetId: pinned, autoProcess: isAuto } = liveRef.current;
-      if (!meta.sourceGadgetId || meta.sourceGadgetId === rec.id) return;
-      if (meta.targetGadgetId && meta.targetGadgetId !== rec.id && meta.targetGadgetId !== rec.slug) {
-        return;
-      }
-      if (pinned && meta.sourceGadgetId !== pinned) return;
+    const interval = setInterval(() => {
+      const tick = Date.now();
+      setNowMs(tick);
+      commitItems((prev) => prev.filter((it) => tick - it.timestamp <= INBOX_EXPIRE_AFTER_MS));
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [commitItems]);
 
-      const newItem: InboxMessageItem = {
+  const executeAdaptAndDeliver = useCallback(
+    async (targetItem: InboxMessageItem) => {
+      commitItems((prev) =>
+        prev.map((it) => (it.id === targetItem.id ? { ...it, status: 'adapting', errorMessage: undefined } : it))
+      );
+      const { record: rec, cfg: envCfg, effectiveSchema: schema, onDeliverToSandbox: deliver, nanoExecutor: customNano } =
+        liveRef.current;
+      try {
+        const adapted = await adaptIncomingPayloadToSchema(targetItem.rawPayload, schema, {
+          cfg: envCfg,
+          nanoRunner: customNano ? (task, input) => customNano(rec.spec, task.id, input) : undefined,
+        });
+        deliver(adapted.adaptedData, targetItem.meta);
+        commitItems((prev) =>
+          prev.map((it) =>
+            it.id === targetItem.id
+              ? { ...it, status: 'delivered', adaptedPayload: adapted.adaptedData, adaptationMode: adapted.mode, latencyMs: adapted.latencyMs }
+              : it
+          )
+        );
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        commitItems((prev) => prev.map((it) => (it.id === targetItem.id ? { ...it, status: 'error', errorMessage } : it)));
+      }
+    },
+    [commitItems]
+  );
+
+  useEffect(() => {
+    return meshBus.on('*', (payload, meta) => {
+      const { record: rec, pinnedBusSourceGadgetId: pinned, autoProcess: isAuto } = liveRef.current;
+      if (!shouldAcceptIncomingBusMessage({ selfGadget: rec.spec, meta, pinnedBusSourceGadgetId: pinned, autoProcess: isAuto })) return;
+      const currentNow = Date.now();
+      const incoming: InboxMessageItem = {
         id: `inb_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
-        topic: meta.topic,
-        rawPayload: payload,
-        meta,
+        topic: meta.topic, rawPayload: payload, meta,
         status: isAuto ? 'adapting' : 'pending',
         senderTitle: meta.sourceTitle || meta.sourceSlug || 'External Gadget',
         senderSlug: meta.sourceSlug || 'gadget',
-        timestamp: meta.timestamp || Date.now(),
+        timestamp: meta.timestamp || currentNow,
       };
-
-      setItems((prev) => [newItem, ...prev].slice(0, 30));
-      if (isAuto) {
-        void executeAdaptAndDeliver(newItem);
-      }
+      const upserted = upsertIncomingInboxMessage(itemsRef.current, incoming, { nowMs: currentNow });
+      itemsRef.current = upserted.items;
+      setItems(upserted.items);
+      setNowMs(currentNow);
+      if (upserted.shouldAutoTrigger) void executeAdaptAndDeliver(upserted.targetItem);
     });
-
-    return () => unsubscribe();
   }, [executeAdaptAndDeliver, meshBus]);
 
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
+  const emitPayloadFromSelf = useCallback(
+    (topic: string, payload: unknown, targetGadgetId: string | null, explicitLabel?: string) => {
+      const rec = liveRef.current.record;
+      meshBus.emit(topic, payload, {
+        sourceGadgetId: rec.id, sourceSlug: rec.slug, sourceTitle: rec.title, sourceVersion: rec.version,
+        ...(targetGadgetId ? { targetGadgetId } : {}),
+      });
+      setLastSentReceipt({ targetLabel: liveRef.current.resolveTargetLabel(targetGadgetId, explicitLabel), timestamp: Date.now() });
+    },
+    [meshBus]
+  );
+
+  const lastSeenOutputSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!latestProducedOutput) {
+      lastSeenOutputSigRef.current = null;
+      return;
+    }
+    const sig = `${latestProducedOutput.timestamp}::${canonicalPayloadHash(latestProducedOutput.payload)}`;
+    if (lastSeenOutputSigRef.current === sig) return;
+    lastSeenOutputSigRef.current = sig;
+    if (liveRef.current.autoForwardTargetId) {
+      emitPayloadFromSelf('outbox.result', latestProducedOutput.payload, liveRef.current.autoForwardTargetId);
+    }
+  }, [emitPayloadFromSelf, latestProducedOutput]);
 
   const acceptItem = useCallback(
     async (id: string) => {
       const found = itemsRef.current.find((it) => it.id === id);
-      if (!found || found.status === 'adapting' || found.status === 'delivered') return;
-      await executeAdaptAndDeliver(found);
+      if (found && found.status !== 'adapting' && found.status !== 'delivered') await executeAdaptAndDeliver(found);
     },
     [executeAdaptAndDeliver]
   );
 
   const acceptAll = useCallback(async () => {
-    const pendingList = itemsRef.current.filter((it) => it.status === 'pending' || it.status === 'error');
-    for (const item of pendingList) {
-      await executeAdaptAndDeliver(item);
-    }
+    const currentNow = Date.now();
+    setNowMs(currentNow);
+    const fresh = itemsRef.current.filter((it) => (it.status === 'pending' && !isInboxItemStale(it, currentNow)) || it.status === 'error');
+    for (const item of fresh) await executeAdaptAndDeliver(item);
   }, [executeAdaptAndDeliver]);
 
-  const dismissItem = useCallback((id: string) => {
-    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'dismissed' } : it)));
-  }, []);
+  const dismissItem = useCallback(
+    (id: string) => commitItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'dismissed' } : it))),
+    [commitItems]
+  );
 
-  const clearResolved = useCallback(() => {
-    setItems((prev) => prev.filter((it) => it.status === 'pending' || it.status === 'adapting'));
-  }, []);
+  const dismissStale = useCallback(() => {
+    const currentNow = Date.now();
+    setNowMs(currentNow);
+    commitItems((prev) => prev.map((it) => (isInboxItemStale(it, currentNow) ? { ...it, status: 'dismissed' } : it)));
+  }, [commitItems]);
+
+  const clearResolved = useCallback(
+    () => commitItems((prev) => prev.filter((it) => it.status === 'pending' || it.status === 'adapting')),
+    [commitItems]
+  );
+
+  const sendLatestOutput = useCallback(
+    (targetGadgetId: string | null, targetLabel?: string) => {
+      if (latestProducedOutput) emitPayloadFromSelf('outbox.result', latestProducedOutput.payload, targetGadgetId, targetLabel);
+    },
+    [emitPayloadFromSelf, latestProducedOutput]
+  );
 
   const sendOutboxMessage = useCallback(
-    (rawInput: string, targetGadgetId: string | null, topic: string = 'inbox.message') => {
+    (rawInput: string, targetGadgetId: string | null, topic: string = 'inbox.message', targetLabel?: string) => {
       const trimmed = rawInput.trim();
-      if (!trimmed) return;
-      let payload: unknown = { text: trimmed };
-      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        try {
-          payload = JSON.parse(trimmed);
-        } catch {
-          payload = { text: trimmed };
-        }
-      }
-      meshBus.emit(topic, payload, {
-        sourceGadgetId: record.id,
-        sourceSlug: record.slug,
-        sourceTitle: record.title,
-        sourceVersion: record.version,
-        ...(targetGadgetId ? { targetGadgetId } : {}),
-      });
+      if (trimmed) emitPayloadFromSelf(topic, parseOutboxDraft(trimmed), targetGadgetId, targetLabel);
     },
-    [meshBus, record.id, record.slug, record.title, record.version]
+    [emitPayloadFromSelf]
   );
 
   const pendingCount = items.filter((it) => it.status === 'pending').length;
+  const staleCount = items.filter((it) => isInboxItemStale(it, nowMs)).length;
+  const freshPendingCount = Math.max(0, pendingCount - staleCount);
   const adaptingCount = items.filter((it) => it.status === 'adapting').length;
 
   return {
-    items,
-    effectiveSchema,
-    autoProcess,
-    setAutoProcess,
-    pendingCount,
-    adaptingCount,
-    acceptItem,
-    acceptAll,
-    dismissItem,
-    clearResolved,
-    sendOutboxMessage,
+    items, nowMs, effectiveSchema, autoProcess, setAutoProcess,
+    pendingCount, staleCount, freshPendingCount, adaptingCount,
+    acceptItem, acceptAll, dismissItem, dismissStale, clearResolved,
+    autoForwardTargetId, setAutoForwardTargetId, lastSentReceipt,
+    sendLatestOutput, sendOutboxMessage,
   };
 }

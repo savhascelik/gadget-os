@@ -21,6 +21,7 @@ import {
   type GadgetSandboxHostProps,
   type MeshEventMeta,
   type OsMeshBus,
+  type ProducedGadgetOutput,
   type SandboxActivityState,
   type ToolRegistry,
 } from '../runtime';
@@ -76,11 +77,13 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
   const [loading, setLoading] = useState<boolean>(!initialRecord);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
+  const [latestOutput, setLatestOutput] = useState<ProducedGadgetOutput | null>(null);
   const [localNanoReady, setLocalNanoReady] = useState<boolean>(() =>
     isDirectChromeNanoAvailable()
   );
 
   const pwaInstall = usePwaInstallPrompt(slug);
+  const installedList = useMemo(() => readOfflineGadgets() ?? [], [record]);
   const fallbackInboxRecord = useMemo(
     () => record ?? wrapDefaultGadgetsForDesktop([DEFAULT_GADGETS[0]], 'system')[0],
     [record]
@@ -90,8 +93,10 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
   }, []);
   const inbox = useGadgetInbox({
     record: fallbackInboxRecord,
+    installedGadgets: installedList,
     meshBus,
     cfg,
+    latestProducedOutput: latestOutput,
     onDeliverToSandbox: handleDeliverToSandbox,
     nanoExecutor,
   });
@@ -232,17 +237,26 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
       {inboxOpen && (
         <WindowInboxDrawer
           record={record}
-          installedGadgets={readOfflineGadgets() ?? []}
+          installedGadgets={installedList}
           theme={theme}
           items={inbox.items}
+          nowMs={inbox.nowMs}
           effectiveSchema={inbox.effectiveSchema}
           autoProcess={inbox.autoProcess}
           pendingCount={inbox.pendingCount}
+          staleCount={inbox.staleCount}
+          freshPendingCount={inbox.freshPendingCount}
+          latestProducedOutput={latestOutput}
+          autoForwardTargetId={inbox.autoForwardTargetId}
+          lastSentReceipt={inbox.lastSentReceipt}
           onToggleAutoProcess={inbox.setAutoProcess}
           onAcceptItem={inbox.acceptItem}
           onAcceptAll={inbox.acceptAll}
           onDismissItem={inbox.dismissItem}
+          onDismissStale={inbox.dismissStale}
           onClearResolved={inbox.clearResolved}
+          onChangeAutoForwardTarget={inbox.setAutoForwardTargetId}
+          onSendLatestOutput={inbox.sendLatestOutput}
           onSendOutbox={inbox.sendOutboxMessage}
         />
       )}
@@ -256,6 +270,7 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
           toolRegistry={toolRegistry}
           interceptCrossGadgetBusToInbox
           onActivityChange={setActivity}
+          onOutputProduced={setLatestOutput}
           nanoExecutor={nanoExecutor}
           masterExecutor={masterExecutor}
         />

@@ -22,11 +22,19 @@ export type SandboxActivityState =
     }
   | { state: 'error'; message: string };
 
+export interface ProducedGadgetOutput {
+  payload: Record<string, unknown>;
+  taskLabel: string;
+  source: 'on_device' | 'in_cloud';
+  timestamp: number;
+}
+
 export interface GadgetRpcDispatchDeps {
   gadget: GadgetSpec;
   meshBus: OsMeshBus;
   toolRegistry: ToolRegistry;
   onActivityChange?: (activity: SandboxActivityState) => void;
+  onOutputProduced?: (output: ProducedGadgetOutput) => void;
   onRuntimeError?: (message: string) => void;
   nanoExecutor?: (
     gadget: GadgetSpec,
@@ -95,6 +103,15 @@ export async function dispatchGadgetRpcCall(
 
       const res = await execPromise;
 
+      if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
+        deps.onOutputProduced?.({
+          payload: res.data as Record<string, unknown>,
+          taskLabel: nanoTask.label,
+          source: res.source === 'on_device' ? 'on_device' : 'in_cloud',
+          timestamp: Date.now(),
+        });
+      }
+
       onActivityChange?.({
         state: 'completed',
         taskId,
@@ -119,6 +136,15 @@ export async function dispatchGadgetRpcCall(
       const res = deps.masterExecutor
         ? await deps.masterExecutor(gadget, taskId, input)
         : await runMasterTask(targetTask, input);
+
+      if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
+        deps.onOutputProduced?.({
+          payload: res.data as Record<string, unknown>,
+          taskLabel: targetTask.label,
+          source: res.source === 'on_device' ? 'on_device' : 'in_cloud',
+          timestamp: Date.now(),
+        });
+      }
 
       onActivityChange?.({
         state: 'completed',

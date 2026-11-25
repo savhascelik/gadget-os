@@ -15,13 +15,17 @@ import {
   type GadgetRpcResponse,
 } from './iframeDocument';
 import { globalMeshBus, type MeshEventMeta, type OsMeshBus } from './meshBus';
-import { type SandboxActivityState } from './rpcDispatcher';
+import { type ProducedGadgetOutput, type SandboxActivityState } from './rpcDispatcher';
 import { SandboxErrorBoundary } from './SandboxErrorBoundary';
 import { SandboxRuntimeFaultBanner } from './SandboxRuntimeFaultBanner';
 import { globalToolRegistry, type ToolRegistry } from './toolRegistry';
 import { useSandboxRpcBridge } from './useSandboxRpcBridge';
 
-export { dispatchGadgetRpcCall, type SandboxActivityState } from './rpcDispatcher';
+export {
+  dispatchGadgetRpcCall,
+  type ProducedGadgetOutput,
+  type SandboxActivityState,
+} from './rpcDispatcher';
 
 export interface GadgetSandboxHandle {
   deliverInboxPayload: (adaptedPayload: Record<string, unknown>, inboxMeta: MeshEventMeta) => void;
@@ -38,6 +42,7 @@ export interface GadgetSandboxHostProps {
   interceptCrossGadgetBusToInbox?: boolean;
   onInboxDelivered?: (adaptedPayload: Record<string, unknown>, inboxMeta: MeshEventMeta) => void;
   onActivityChange?: (activity: SandboxActivityState) => void;
+  onOutputProduced?: (output: ProducedGadgetOutput) => void;
   onRuntimeError?: (message: string) => void;
   onAutoHealRuntimeError?: (errorMessage: string) => Promise<void> | void;
   isAutoHealing?: boolean;
@@ -58,6 +63,7 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
       interceptCrossGadgetBusToInbox = false,
       onInboxDelivered,
       onActivityChange,
+      onOutputProduced,
       onRuntimeError,
       onAutoHealRuntimeError,
       isAutoHealing = false,
@@ -166,6 +172,7 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
       meshBus,
       toolRegistry,
       onActivityChange,
+      onOutputProduced,
       onRuntimeError,
       onShowRuntimeBanner: setRuntimeBanner,
       nanoExecutor,

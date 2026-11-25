@@ -1,18 +1,8 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import {
-  initializeAppCheck,
-  ReCaptchaEnterpriseProvider,
-  type AppCheck,
-} from 'firebase/app-check';
-import {
-  getAI,
-  getGenerativeModel,
-  GoogleAIBackend,
-  InferenceMode,
-  type AI,
-  type GenerativeModel,
-  type HybridParams,
-  type ModelParams,
+  getAI, getGenerativeModel, GoogleAIBackend, InferenceMode,
+  type AI, type GenerativeModel, type HybridParams, type ModelParams,
 } from 'firebase/ai';
 import { env as baseFrontendEnv, isFirebaseConfigured, type FrontendEnv } from '../config/env';
 import { getEffectiveEnv, loadRuntimeFirebaseOverrides } from '../config/runtimeKeys';
