@@ -3,7 +3,7 @@ import { redeemJudgeInvite } from '../api/authMeClient';
 import type { SessionState } from '../api/types';
 
 export const VIP_JUDGE_ACTIVATED_BANNER =
-  'VIP Judge Workspace Activated — 10,000 Bonus Credits & Carbon Ultra Architect Unlocked';
+  'VIP Judge Workspace Activated — 1,000 Bonus Credits & Carbon Ultra Architect Unlocked';
 
 export function useJudgeInviteAutoLogin(params: {
   initialSearch?: string;
@@ -41,7 +41,11 @@ export function useJudgeInviteAutoLogin(params: {
 
     void redeemJudgeInvite(judgeCode)
       .then((nextSession) => {
-        onActivated(nextSession, VIP_JUDGE_ACTIVATED_BANNER);
+        const bonus = (nextSession.wallet?.bonusCredits ?? 1000).toLocaleString('en-US');
+        onActivated(
+          nextSession,
+          `VIP Judge Workspace Activated — ${bonus} Bonus Credits & Carbon Ultra Architect Unlocked`
+        );
       })
       .catch((err) => {
         onError?.(

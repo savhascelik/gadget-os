@@ -2,7 +2,12 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { env as defaultEnv, type BackendEnv } from './config/env.js';
 import { AppDatabase } from './db/database.js';
+import { createAdminApiGuard } from './middleware/adminAuth.js';
 import { type AuthVariables, createAuthMiddleware } from './middleware/auth.js';
+import { createIpBlockGuard, createRateLimitMiddleware } from './middleware/rateLimit.js';
+import { createAdminSystemSecurityRoutes } from './routes/adminSystemSecurity.js';
+import { createAdminUsersRolesRoutes } from './routes/adminUsersRoles.js';
+import { createAdminWebRoutes } from './routes/adminWeb.js';
 import { createAiProxyRoutes } from './routes/aiProxy.js';
 import { createAuthRoutes } from './routes/auth.js';
 import { createCreditsRoutes } from './routes/credits.js';
@@ -28,6 +33,9 @@ export function createApp(
 
   const app = new Hono<{ Variables: AuthVariables }>();
 
+  app.use('/api/*', createIpBlockGuard(db));
+  app.use('/admin/*', createIpBlockGuard(db));
+
   app.use(
     '/api/*',
     cors({
@@ -38,12 +46,13 @@ export function createApp(
         }
         return requestOrigin === cfg.corsOrigin ? requestOrigin : cfg.corsOrigin;
       },
-      allowHeaders: ['Content-Type', 'Authorization'],
-      allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Admin-CSRF'],
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
 
   app.use('/api/*', createAuthMiddleware(db, cfg.jwtSecret));
+  app.use('/api/*', createRateLimitMiddleware(db, 'api-general'));
 
   app.get('/api/v1/health', (c) => {
     return c.json({
@@ -75,6 +84,15 @@ export function createApp(
   const { telemetryRouter, quotasRouter } = createTelemetryRoutes(db, cfg);
   app.route('/api/v1/telemetry', telemetryRouter);
   app.route('/api/v1/quotas', quotasRouter);
+
+  const adminApiRouter = new Hono<{ Variables: AuthVariables }>();
+  adminApiRouter.use('*', createAdminApiGuard(db, cfg.jwtSecret));
+  adminApiRouter.use('*', createRateLimitMiddleware(db, 'admin'));
+  adminApiRouter.route('/', createAdminUsersRolesRoutes(db, cfg));
+  adminApiRouter.route('/', createAdminSystemSecurityRoutes(db, cfg));
+  app.route('/api/v1/admin', adminApiRouter);
+
+  app.route('/admin', createAdminWebRoutes(db, cfg));
 
   return { app, db, cfg };
 }

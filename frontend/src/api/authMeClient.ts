@@ -55,6 +55,7 @@ export async function registerAccount(params: {
     const cleanEmail = params.email.trim().toLowerCase();
     const cleanUser = (params.username?.trim() || cleanEmail.split('@')[0] || 'creator').slice(0, 28);
     const now = new Date().toISOString();
+    const starterBonus = buildOfflinePermissions('free_user').initial_bonus_credits;
     const user: UserProfile = {
       ...current.user,
       username: cleanUser,
@@ -65,10 +66,10 @@ export async function registerAccount(params: {
     };
     const wallet: CreditWallet = {
       userId: user.id,
-      bonusCredits: 250,
+      bonusCredits: starterBonus,
       purchasedCredits: 0,
-      totalBalance: 250,
-      totalEarnedBonus: 250,
+      totalBalance: starterBonus,
+      totalEarnedBonus: starterBonus,
       totalPurchased: 0,
       totalSpent: 0,
       updatedAt: now,
@@ -79,11 +80,11 @@ export async function registerAccount(params: {
       id: `ctx_${crypto.randomUUID().slice(0, 12)}`,
       userId: user.id,
       kind: 'bonus_grant',
-      amount: 250,
-      bonusDelta: 250,
+      amount: starterBonus,
+      bonusDelta: starterBonus,
       purchasedDelta: 0,
-      balanceAfter: 250,
-      description: 'Account signup bonus',
+      balanceAfter: starterBonus,
+      description: 'Account signup starter bonus',
       modelId: null,
       createdAt: now,
     });
@@ -160,11 +161,15 @@ export async function logoutAccount(): Promise<SessionState> {
 }
 
 export async function redeemJudgeInvite(code: string): Promise<SessionState> {
+  const trimmedCode = code.trim();
+  if (!trimmedCode) {
+    throw new Error('A valid Judge invite code is required.');
+  }
   const existingToken = getStoredSessionToken();
   try {
     const data = await apiRequest<AuthApiPayload>('/auth/judge-invite', {
       method: 'POST',
-      body: JSON.stringify({ code: code.trim(), existingToken }),
+      body: JSON.stringify({ code: trimmedCode, existingToken }),
     });
     return hydrateSessionFromBundle(data);
   } catch (err) {
@@ -173,6 +178,7 @@ export async function redeemJudgeInvite(code: string): Promise<SessionState> {
 
     const now = new Date().toISOString();
     const suffix = Math.random().toString(16).slice(2, 6).toUpperCase();
+    const judgeBonus = buildOfflinePermissions('judge').initial_bonus_credits;
     const user: UserProfile = {
       id: `usr_judge_${suffix.toLowerCase()}`,
       username: null,
@@ -185,10 +191,10 @@ export async function redeemJudgeInvite(code: string): Promise<SessionState> {
     const token = `offline_judge_${crypto.randomUUID().replace(/-/g, '')}`;
     const wallet: CreditWallet = {
       userId: user.id,
-      bonusCredits: 10000,
+      bonusCredits: judgeBonus,
       purchasedCredits: 0,
-      totalBalance: 10000,
-      totalEarnedBonus: 10000,
+      totalBalance: judgeBonus,
+      totalEarnedBonus: judgeBonus,
       totalPurchased: 0,
       totalSpent: 0,
       updatedAt: now,
@@ -200,10 +206,10 @@ export async function redeemJudgeInvite(code: string): Promise<SessionState> {
       id: `ctx_${crypto.randomUUID().slice(0, 12)}`,
       userId: user.id,
       kind: 'bonus_grant',
-      amount: 10000,
-      bonusDelta: 10000,
+      amount: judgeBonus,
+      bonusDelta: judgeBonus,
       purchasedDelta: 0,
-      balanceAfter: 10000,
+      balanceAfter: judgeBonus,
       description: 'Judge VIP invite grant',
       modelId: null,
       createdAt: now,
@@ -248,6 +254,8 @@ export async function updateMySettings(
   }
 }
 
+export const updateMeSettings = updateMySettings;
+
 export const authMeClient = {
   registerAccount,
   loginAccount,
@@ -255,4 +263,5 @@ export const authMeClient = {
   redeemJudgeInvite,
   fetchMe,
   updateMySettings,
+  updateMeSettings,
 };

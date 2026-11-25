@@ -113,7 +113,7 @@ export const AuthForms: React.FC<AuthFormsProps> = ({
       >
         <Check size={13} strokeWidth={1.5} className="mt-0.5 shrink-0 text-emerald-400" />
         <span>
-          Includes 250 Free Bonus Credits on signup — Local Gemini Nano runs always cost 0.00
+          Includes 50 Starter Bonus Credits on signup — Local Gemini Nano runs always cost 0.00
           credits.
         </span>
       </div>
@@ -175,7 +175,7 @@ export const AuthForms: React.FC<AuthFormsProps> = ({
         ) : (
           <UserPlus size={13} strokeWidth={1.5} />
         )}
-        <span>Create Account &amp; Claim 250 Credits</span>
+        <span>Create Account &amp; Claim 50 Credits</span>
       </button>
     </form>
   );

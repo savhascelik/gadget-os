@@ -33,17 +33,37 @@ export function notifyWalletUpdated(wallet: CreditWallet): void {
 }
 
 export function buildOfflinePermissions(role: UserRole): RolePermissions {
+  if (role === 'guest') {
+    return {
+      role,
+      can_run_local_nano: true,
+      can_install_store_apps: true,
+      can_compile: false,
+      can_publish_store: false,
+      can_use_carbon_models: false,
+      max_gadgets: 20,
+      initial_bonus_credits: 0,
+    };
+  }
+
   const isVip = role === 'judge' || role === 'pro_user' || role === 'admin';
-  const isRegistered = role !== 'guest';
-  const initialBonus = role === 'judge' || role === 'admin' ? 10000 : isRegistered ? 250 : 25;
+  const initialBonus =
+    role === 'admin'
+      ? 10000
+      : role === 'judge'
+        ? 1000
+        : role === 'pro_user'
+          ? 500
+          : 50;
+
   return {
     role,
     can_run_local_nano: true,
     can_install_store_apps: true,
     can_compile: true,
-    can_publish_store: isRegistered,
+    can_publish_store: true,
     can_use_carbon_models: isVip,
-    max_gadgets: isVip ? 200 : isRegistered ? 50 : 20,
+    max_gadgets: role === 'admin' ? 500 : isVip ? 200 : 50,
     initial_bonus_credits: initialBonus,
   };
 }

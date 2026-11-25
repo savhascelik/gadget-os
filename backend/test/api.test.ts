@@ -45,6 +45,7 @@ describe('Backend /api/v1 Endpoints', () => {
       architectModel: 'gemini-3.8-flash',
       sqliteDbPath: ':memory:',
       jwtSecret: 'unit-test-secret',
+      judgeInviteCode: 'UNIT-TEST-JUDGE-CODE',
       dailyCompileQuotaGuest: 2,
     });
     app = instance.app;
@@ -79,7 +80,8 @@ describe('Backend /api/v1 Endpoints', () => {
     expect(created.restored).toBe(false);
     expect(created.token).toMatch(/^gos_/);
     expect(created.user.role).toBe('guest');
-    expect(created.quota.dailyCompileLimit).toBe(2);
+    expect(created.quota.dailyCompileLimit).toBe(0);
+    expect(created.quota.canCompile).toBe(false);
 
     const restoreRes = await app.request('/api/v1/auth/session', {
       method: 'POST',
@@ -130,11 +132,15 @@ describe('Backend /api/v1 Endpoints', () => {
     const relogged = await goodLogin.json();
     expect(relogged.user.id).toBe(created.user.id);
 
-    const judgeRes = await app.request('/api/v1/auth/judge', { method: 'POST' });
+    const judgeRes = await app.request('/api/v1/auth/judge-invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'UNIT-TEST-JUDGE-CODE' }),
+    });
     expect(judgeRes.status).toBe(201);
     const judge = await judgeRes.json();
     expect(judge.user.role).toBe('judge');
-    expect(judge.quota.dailyCompileLimit).toBe(20);
+    expect(judge.quota.dailyCompileLimit).toBe(100);
   });
 
   it('supports Gadget CRUD, version history increments, desktop layout persistence, sharing, and forking', async () => {
@@ -266,9 +272,21 @@ describe('Backend /api/v1 Endpoints', () => {
     expect(delRes.status).toBe(200);
   });
 
-  it('tracks telemetry ledger and enforces daily guest compile quota from env', async () => {
-    const sessionRes = await app.request('/api/v1/auth/session', { method: 'POST' });
-    const { token } = await sessionRes.json();
+  it('tracks telemetry ledger and enforces daily role compile quota from DB roles', async () => {
+    db.sqlite
+      .prepare(`UPDATE roles SET max_daily_compiles = 2 WHERE slug IN ('free_user', 'member')`)
+      .run();
+
+    const regRes = await app.request('/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'quota_member',
+        email: 'quota@example.com',
+        password: 'QuotaPassword123!',
+      }),
+    });
+    const { token } = await regRes.json();
     const authHeaders = {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',

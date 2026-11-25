@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Cpu, KeyRound, Loader2 } from 'lucide-react';
+import { Cpu, Loader2, SlidersHorizontal } from 'lucide-react';
 import { globalNanoScheduler } from '../../ai/localNanoQueue';
 import type { UiDictionary } from '../../i18n/en';
 import type { NanoStatusKind } from '../MenuBar';
@@ -152,8 +152,8 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
             : 'border-amber-500/30 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
         }`}
       >
-        <KeyRound size={10} strokeWidth={1.5} />
-        <span>Configure Keys</span>
+        <SlidersHorizontal size={10} strokeWidth={1.5} />
+        <span>AI Preferences</span>
       </button>
     </div>
   );

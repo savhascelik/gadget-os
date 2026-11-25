@@ -239,10 +239,10 @@ export async function runNanoTask<T = Record<string, unknown>>(
   delete parsed._delegationReason;
 
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
-  if (!isCustomModelProviderActive()) {
+  if (!isCustomModelProviderActive() && resolvedSource === 'on_device') {
     void meterClientUsage({
-      source: resolvedSource === 'on_device' ? 'on_device' : 'in_cloud',
-      modelId: resolvedSource === 'on_device' ? 'gemini-nano-local' : cfg.fallbackModel,
+      source: 'on_device',
+      modelId: 'gemini-nano-local',
       taskType: task.id,
       promptTokens: Math.max(20, Math.ceil(boundedText.length / 4)),
       completionTokens: Math.max(16, Math.ceil(rawJsonText.length / 4)),

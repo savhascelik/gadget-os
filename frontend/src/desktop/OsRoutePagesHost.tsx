@@ -213,7 +213,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
           tab: 'signup',
           returnTo: ret,
           contextMessage:
-            'Create a free account (+250 Bonus Credits) to publish Gadgets under your @username.',
+            'Create a free account (+50 Starter Bonus Credits) to publish Gadgets under your @username.',
         });
       }}
       onNavigateStore={goStore}

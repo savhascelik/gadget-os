@@ -1,23 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
+import { isCustomModelProviderActive } from '../ai/firebaseClient';
 import { backendClient, type CreditWallet, type SessionState } from '../api/backendClient';
 import { useJudgeInviteAutoLogin } from '../auth/useJudgeInviteAutoLogin';
 import { env, type FrontendEnv } from '../config/env';
-import {
-  getEffectiveEnv,
-  loadRuntimeFirebaseOverrides,
-  saveRuntimeFirebaseOverrides,
-  subscribeRuntimeConfigChanges,
-} from '../config/runtimeKeys';
+import { getEffectiveEnv, loadRuntimeFirebaseOverrides, saveRuntimeFirebaseOverrides, subscribeRuntimeConfigChanges } from '../config/runtimeKeys';
 import { useOsTheme } from '../config/theme';
 import { createEnDictionary } from '../i18n/en';
-import {
-  globalMeshBus,
-  globalToolRegistry,
-  type GadgetSandboxHostProps,
-  type OsMeshBus,
-  type ToolRegistry,
-} from '../runtime';
+import { globalMeshBus, globalToolRegistry, type GadgetSandboxHostProps, type OsMeshBus, type ToolRegistry } from '../runtime';
 import { CommandDock } from './CommandDock';
 import { DesktopLaunchpadGrid } from './DesktopLaunchpadGrid';
 import { GadgetWindow } from './GadgetWindow';
@@ -99,17 +89,9 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
     const sess = ws.session;
     if (!sess || sess.user.role === 'guest' || syncedUserRef.current === sess.user.id) return;
     syncedUserRef.current = sess.user.id;
-    if (sess.settings?.theme === 'dark' || sess.settings?.theme === 'light') {
-      setTheme(sess.settings.theme);
-    }
-    if (sess.settings?.preferredArchitectModel) {
-      const overrides = loadRuntimeFirebaseOverrides();
-      if (!overrides.architectModel) {
-        saveRuntimeFirebaseOverrides({
-          ...overrides,
-          architectModel: sess.settings.preferredArchitectModel,
-        });
-      }
+    if (sess.settings?.theme === 'dark' || sess.settings?.theme === 'light') setTheme(sess.settings.theme);
+    if (sess.settings?.preferredArchitectModel && !loadRuntimeFirebaseOverrides().architectModel) {
+      saveRuntimeFirebaseOverrides({ architectModel: sess.settings.preferredArchitectModel });
     }
   }, [setTheme, ws.session]);
 
@@ -145,9 +127,32 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
     [ws]
   );
 
-  const openStorePage = useCallback(() => {
-    navigateRoute('/store', { kind: 'store' });
+  const openStorePage = useCallback(() => navigateRoute('/store', { kind: 'store' }), [navigateRoute]);
+
+  const redirectGuestToSignup = useCallback(() => {
+    const msg = 'Create a free account (+50 Starter Bonus Credits) to compile new Gadgets with Cloud Master.';
+    navigateRoute('/auth?tab=signup&returnTo=%2F', { kind: 'auth', tab: 'signup', returnTo: '/', contextMessage: msg });
   }, [navigateRoute]);
+
+  const handleGuardedCompile = useCallback(
+    async (promptText: string) => {
+      const isGuest = !ws.session || ws.session.user.role === 'guest' || ws.session.permissions?.can_compile === false;
+      if (isGuest && !isCustomModelProviderActive()) {
+        redirectGuestToSignup();
+        return;
+      }
+      try {
+        await ws.handleCompileNewGadget(promptText);
+      } catch (err) {
+        if ((err as { status?: number })?.status === 401 || (err as { code?: string })?.code === 'GUEST_AUTH_REQUIRED') {
+          redirectGuestToSignup();
+          return;
+        }
+        throw err;
+      }
+    },
+    [redirectGuestToSignup, ws]
+  );
 
   if (route.kind !== 'desktop') {
     return (
@@ -203,9 +208,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
           role="status"
           data-testid="judge-activated-banner"
           className={`z-30 flex items-center justify-between gap-2 border-b px-4 py-1.5 text-xs font-medium ${
-            isLight
-              ? 'border-amber-600/30 bg-amber-50 text-[#92400E]'
-              : 'border-amber-500/30 bg-amber-500/12 text-amber-200'
+            isLight ? 'border-amber-600/30 bg-amber-50 text-[#92400E]' : 'border-amber-500/30 bg-amber-500/12 text-amber-200'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -247,10 +250,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
             onForkGadget={ws.handleForkOwnedGadget}
             onShareGadget={ws.handleShareGadget}
             onOpenPublishShareModal={(rec) =>
-              navigateRoute(`/publish/${encodeURIComponent(rec.id)}`, {
-                kind: 'publish',
-                gadgetId: rec.id,
-              })
+              navigateRoute(`/publish/${encodeURIComponent(rec.id)}`, { kind: 'publish', gadgetId: rec.id })
             }
             onTelemetryActivity={ws.handleTelemetryActivity}
             onNavigateSharedPreview={(slug) => navigateRoute(`/g/${slug}`, { kind: 'shared', slug })}
@@ -269,7 +269,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         dict={dict}
         onSelectGadget={ws.openOrToggleGadget}
         onOpenStore={openStorePage}
-        onCompileNewGadget={ws.handleCompileNewGadget}
+        onCompileNewGadget={handleGuardedCompile}
         onRunCodeMode={ws.handleRunCodeMode}
       />
 
@@ -280,17 +280,11 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         cfg={effectiveCfg}
         dict={dict}
         session={ws.session}
-        onJudgeQuickLogin={async () => {
-          applySessionTransition(await backendClient.loginAsJudge());
-        }}
-        onClaimAccount={async (params) => {
-          applySessionTransition(await backendClient.claimWorkspace(params));
-        }}
+        onRedeemJudgeInvite={async (code) => applySessionTransition(await backendClient.redeemJudgeInvite(code))}
+        onClaimAccount={async (params) => applySessionTransition(await backendClient.claimWorkspace(params))}
         onArchitectModelSaved={(modelId) => {
           if (ws.session && ws.session.user.role !== 'guest') {
-            void backendClient
-              .updateMySettings({ preferredArchitectModel: modelId })
-              .catch(() => undefined);
+            void backendClient.updateMySettings({ preferredArchitectModel: modelId }).catch(() => undefined);
           }
         }}
       />

@@ -143,6 +143,65 @@ export function grantCredits(
   return ensureWallet(sqlite, userId, 0);
 }
 
+export function adjustCreditsByAdmin(
+  sqlite: DatabaseSync,
+  params: { userId: string; delta: number; bucket: 'bonus' | 'purchased'; reason: string }
+): { wallet: CreditWallet; deltaApplied: number } {
+  const wallet = ensureWallet(sqlite, params.userId, 0);
+  const rawDelta = roundCredits(params.delta);
+  if (rawDelta === 0) return { wallet, deltaApplied: 0 };
+
+  const now = new Date().toISOString();
+  const nextBonus =
+    params.bucket === 'bonus'
+      ? roundCredits(Math.max(0, wallet.bonusCredits + rawDelta))
+      : wallet.bonusCredits;
+  const nextPurchased =
+    params.bucket === 'purchased'
+      ? roundCredits(Math.max(0, wallet.purchasedCredits + rawDelta))
+      : wallet.purchasedCredits;
+
+  const bonusDelta = roundCredits(nextBonus - wallet.bonusCredits);
+  const purchasedDelta = roundCredits(nextPurchased - wallet.purchasedCredits);
+  const deltaApplied = roundCredits(bonusDelta + purchasedDelta);
+
+  const nextEarnedBonus =
+    bonusDelta > 0 ? roundCredits(wallet.totalEarnedBonus + bonusDelta) : wallet.totalEarnedBonus;
+  const nextTotalPurchased =
+    purchasedDelta > 0
+      ? roundCredits(wallet.totalPurchased + purchasedDelta)
+      : wallet.totalPurchased;
+  const balanceAfter = roundCredits(nextBonus + nextPurchased);
+
+  sqlite
+    .prepare(
+      `UPDATE credit_wallets
+       SET bonus_credits = ?, purchased_credits = ?, total_earned_bonus = ?, total_purchased = ?, updated_at = ?
+       WHERE user_id = ?`
+    )
+    .run(nextBonus, nextPurchased, nextEarnedBonus, nextTotalPurchased, now, params.userId);
+
+  const txId = `ctx_${crypto.randomBytes(10).toString('hex')}`;
+  sqlite
+    .prepare(
+      `INSERT INTO credit_transactions (
+        id, user_id, kind, amount, bonus_delta, purchased_delta, balance_after, description, model_id, created_at
+      ) VALUES (?, ?, 'admin_adjustment', ?, ?, ?, ?, ?, NULL, ?)`
+    )
+    .run(
+      txId,
+      params.userId,
+      deltaApplied,
+      bonusDelta,
+      purchasedDelta,
+      balanceAfter,
+      `Admin adjustment: ${params.reason}`,
+      now
+    );
+
+  return { wallet: ensureWallet(sqlite, params.userId, 0), deltaApplied };
+}
+
 export function spendCredits(
   sqlite: DatabaseSync,
   params: { userId: string; cost: number; description: string; modelId: string | null }

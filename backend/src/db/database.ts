@@ -3,7 +3,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { env as defaultEnv, type BackendEnv } from '../config/env.js';
 import { seedAiModels } from '../services/creditService.js';
-import { normalizeUserRole, seedRolesAndPermissions } from '../services/rbacService.js';
+import {
+  getRolePermissions,
+  normalizeUserRole,
+  seedRolesAndPermissions,
+} from '../services/rbacService.js';
+import { bootstrapAdminUser, seedSystemSettings } from '../services/systemSettingsService.js';
 import type { CommunityMetrics, QuotaStatus, UserRole } from '../types.js';
 import { runDatabaseMigrations } from './migrations.js';
 import { seedStoreCatalog, SYSTEM_CURATOR_ID } from './seedStore.js';
@@ -27,6 +32,8 @@ export class AppDatabase {
     runDatabaseMigrations(this.sqlite);
     seedRolesAndPermissions(this.sqlite, cfg);
     seedAiModels(this.sqlite, cfg);
+    seedSystemSettings(this.sqlite, cfg);
+    bootstrapAdminUser(this.sqlite, cfg);
     seedStoreCatalog(this.sqlite);
   }
 
@@ -77,18 +84,20 @@ export class AppDatabase {
     };
   }
 
-  public getQuotaStatus(userId: string | null, rawRole: UserRole, guestDailyLimit: number): QuotaStatus {
+  public getQuotaStatus(
+    userId: string | null,
+    rawRole: UserRole,
+    _guestDailyLimit = 0
+  ): QuotaStatus {
     const role = normalizeUserRole(rawRole);
+    const perms = getRolePermissions(this.sqlite, role);
     const dayUtc = new Date().toISOString().slice(0, 10);
-    const multiplier =
-      role === 'admin'
-        ? 50
-        : role === 'judge' || role === 'pro_user'
-          ? 10
-          : role === 'free_user' || role === 'member'
-            ? 3
-            : 1;
-    const dailyCompileLimit = guestDailyLimit * multiplier;
+
+    const dailyCompileLimit = !perms.can_compile
+      ? 0
+      : perms.max_daily_compiles < 0
+        ? 999999
+        : Math.max(0, Math.floor(perms.max_daily_compiles));
 
     let compilesUsedToday = 0;
     if (userId) {
@@ -108,7 +117,7 @@ export class AppDatabase {
       dailyCompileLimit,
       compilesUsedToday,
       compilesRemaining,
-      canCompile: compilesRemaining > 0,
+      canCompile: perms.can_compile && compilesRemaining > 0,
       dayUtc,
     };
   }

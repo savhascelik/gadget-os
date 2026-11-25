@@ -283,7 +283,9 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               Cloud Architect builds UI once; Local Gemini Nano executes runtime tasks for $0.00
             </span>
             <span className="font-mono">
-              {dict.commandDock.quotaRemaining(quota.compilesRemaining, quota.dailyCompileLimit)}
+              {quota.role === 'guest' || !quota.canCompile
+                ? 'Sign in (+50 Starter Credits) to compile'
+                : dict.commandDock.quotaRemaining(quota.compilesRemaining, quota.dailyCompileLimit)}
             </span>
           </div>
         )}

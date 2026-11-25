@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ShieldCheck, UserCheck } from 'lucide-react';
+import { Loader2, ShieldCheck, UserCheck } from 'lucide-react';
+import { redeemJudgeInvite } from '../../api/authMeClient';
 import type { SessionState } from '../../api/backendClient';
 import type { UiDictionary } from '../../i18n/en';
 
@@ -8,7 +9,7 @@ export interface SessionAccountPanelProps {
   inputClasses: string;
   dict: UiDictionary;
   session: SessionState | null;
-  onJudgeQuickLogin: () => Promise<void>;
+  onRedeemJudgeInvite?: (code: string) => Promise<void>;
   onClaimAccount: (params: {
     email: string;
     password: string;
@@ -23,23 +24,35 @@ export const SessionAccountPanel: React.FC<SessionAccountPanelProps> = ({
   inputClasses,
   dict,
   session,
-  onJudgeQuickLogin,
+  onRedeemJudgeInvite,
   onClaimAccount,
   onStatus,
   onError,
 }) => {
+  const [inviteCode, setInviteCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const handleJudgeLogin = async () => {
+  const handleRedeemInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inviteCode.trim();
+    if (!trimmed) {
+      onError('Enter a valid Judge Invite Code to activate VIP access.');
+      return;
+    }
     setBusy(true);
     onError(null);
     onStatus(null);
     try {
-      await onJudgeQuickLogin();
-      onStatus('Judge Workspace session activated with elevated Cloud compilation quota.');
+      if (onRedeemJudgeInvite) {
+        await onRedeemJudgeInvite(trimmed);
+      } else {
+        await redeemJudgeInvite(trimmed);
+      }
+      setInviteCode('');
+      onStatus('Judge VIP Workspace activated with 1,000 Bonus Credits and Carbon Ultra Architect.');
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -62,6 +75,8 @@ export const SessionAccountPanel: React.FC<SessionAccountPanelProps> = ({
       setBusy(false);
     }
   };
+
+  const isGuest = !session || session.user.role === 'guest';
 
   return (
     <div
@@ -99,27 +114,51 @@ export const SessionAccountPanel: React.FC<SessionAccountPanelProps> = ({
             </span>
           </div>
           <p className={`mt-1 font-mono text-[11px] ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}>
-            {dict.commandDock.quotaRemaining(
-              session.quota.compilesRemaining,
-              session.quota.dailyCompileLimit
-            )}
+            {isGuest
+              ? 'Guest Mode · Local Nano Always $0.00 · Sign in to compile'
+              : dict.commandDock.quotaRemaining(
+                  session.quota.compilesRemaining,
+                  session.quota.dailyCompileLimit
+                )}
           </p>
         </div>
       )}
 
-      <button
-        type="button"
-        disabled={busy}
-        onClick={handleJudgeLogin}
-        className={`flex w-full items-center justify-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition disabled:opacity-50 ${
-          isLight
-            ? 'border-amber-600/40 bg-amber-500/12 text-[#92400E] hover:bg-amber-500/20'
-            : 'border-amber-500/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
-        }`}
-      >
-        <ShieldCheck size={14} strokeWidth={1.5} />
-        <span>{dict.menuBar.judgeQuickStart} (1-Click)</span>
-      </button>
+      <form onSubmit={handleRedeemInvite} className="space-y-2">
+        <span
+          className={`block text-[11px] font-medium uppercase tracking-wider ${
+            isLight ? 'text-[#92400E]' : 'text-amber-300'
+          }`}
+        >
+          Redeem VIP / Judge Invite Code
+        </span>
+        <div className="flex items-center gap-2">
+          <input
+            type="password"
+            aria-label="Judge Invite Code"
+            value={inviteCode}
+            onChange={(e) => setInviteCode(e.target.value)}
+            placeholder="Enter secret Judge code"
+            className={`${inputClasses} font-mono`}
+          />
+          <button
+            type="submit"
+            disabled={busy || !inviteCode.trim()}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+              isLight
+                ? 'border-amber-600/40 bg-amber-500/12 text-[#92400E] hover:bg-amber-500/20'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+            }`}
+          >
+            {busy ? (
+              <Loader2 size={13} strokeWidth={1.5} className="animate-spin" />
+            ) : (
+              <ShieldCheck size={13} strokeWidth={1.5} />
+            )}
+            <span>Redeem VIP Code</span>
+          </button>
+        </div>
+      </form>
 
       <form
         onSubmit={handleClaim}

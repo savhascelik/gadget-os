@@ -64,41 +64,6 @@ export const sessionTelemetryClient = {
     }
   },
 
-  async loginAsJudge(displayName = 'Hackathon Judge'): Promise<SessionState> {
-    try {
-      const data = await apiRequest<AuthBundleResponse>('/auth/judge', {
-        method: 'POST',
-        body: JSON.stringify({ displayName }),
-      });
-      return hydrateSessionFromBundle(data);
-    } catch {
-      const metrics = readOfflineMetrics();
-      const user: UserProfile = {
-        id: `usr_judge_${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`,
-        username: null,
-        role: 'judge',
-        email: null,
-        displayName,
-        avatarColor: '#F59E0B',
-        createdAt: new Date().toISOString(),
-      };
-      const token = `offline_judge_${crypto.randomUUID().replace(/-/g, '')}`;
-      writeJson(OFFLINE_USER_KEY, user);
-      setStoredSessionToken(token);
-      const wallet = readOfflineWallet(user.id, 'judge');
-      notifyWalletUpdated(wallet);
-      return {
-        token,
-        user,
-        quota: buildOfflineQuota('judge', metrics.cloudCompiles),
-        permissions: buildOfflinePermissions('judge'),
-        wallet,
-        settings: readOfflineSettings(),
-        backendOnline: false,
-      };
-    }
-  },
-
   async claimWorkspace(params: {
     email: string;
     password: string;
@@ -123,7 +88,19 @@ export const sessionTelemetryClient = {
         displayName: params.displayName?.trim() || params.email.split('@')[0],
       };
       writeJson(OFFLINE_USER_KEY, updatedUser);
-      const wallet = readOfflineWallet(updatedUser.id, nextRole);
+      const starterBonus = buildOfflinePermissions(nextRole).initial_bonus_credits;
+      const prevWallet = readOfflineWallet(updatedUser.id, nextRole);
+      const wallet: CreditWallet =
+        prevWallet.totalEarnedBonus === 0 && starterBonus > 0
+          ? {
+              ...prevWallet,
+              bonusCredits: starterBonus,
+              totalBalance: Number((starterBonus + prevWallet.purchasedCredits).toFixed(4)),
+              totalEarnedBonus: starterBonus,
+              updatedAt: new Date().toISOString(),
+            }
+          : prevWallet;
+      notifyWalletUpdated(wallet);
       return {
         ...session,
         user: updatedUser,

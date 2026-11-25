@@ -287,7 +287,7 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
     meshBus.close();
   });
 
-  it('saves runtime Firebase keys in Settings Modal and executes Global Code Mode across installed tools', async () => {
+  it('saves Cloud Architect Model preference in Settings Modal, redeems Judge Invite Code, and executes Global Code Mode across installed tools', async () => {
     const unconfiguredEnv = parseFrontendEnv({
       VITE_APP_NAME: 'RuntimeKeyOS',
     });
@@ -334,28 +334,25 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
       );
     });
 
-    // Open Settings Modal and paste Firebase keys at runtime without restarting Vite
+    // Open Settings Modal -> select Cloud Architect Model in AiPreferencesPanel (ZERO client API key inputs)
     fireEvent.click(screen.getByTestId('menubar-settings-btn'));
     const modal = await screen.findByRole('dialog', {
       name: /Workspace & Cloud AI Connection Settings/i,
     });
 
-    fireEvent.change(within(modal).getByLabelText('Firebase apiKey'), {
-      target: { value: 'AIzaRuntimeKey123' },
+    fireEvent.change(within(modal).getByLabelText('Cloud Architect Model'), {
+      target: { value: 'gemini-3.5-flash' },
     });
-    fireEvent.change(within(modal).getByLabelText('Firebase projectId'), {
-      target: { value: 'runtime-hybrid-proj' },
-    });
-    fireEvent.change(within(modal).getByLabelText('Firebase appId'), {
-      target: { value: '1:777:web:runtime' },
-    });
-    fireEvent.click(within(modal).getByRole('button', { name: /Save & Activate Keys/i }));
-    expect(within(modal).getByText(/saved locally and activated/i)).toBeInTheDocument();
+    fireEvent.click(within(modal).getByRole('button', { name: /Save Model Preference/i }));
+    expect(await within(modal).findByText(/model preference saved/i)).toBeInTheDocument();
 
-    // Activate 1-click Judge Session
-    fireEvent.click(within(modal).getByRole('button', { name: /Judge Instant Access/i }));
+    // Redeem Judge Invite Code instead of unauthenticated 1-click backdoor
+    fireEvent.change(within(modal).getByLabelText('Judge Invite Code'), {
+      target: { value: 'JUDGE-VIP-2026' },
+    });
+    fireEvent.click(within(modal).getByRole('button', { name: /Redeem VIP Code/i }));
     await waitFor(() => {
-      expect(within(modal).getByText(/Judge Workspace session activated/i)).toBeInTheDocument();
+      expect(within(modal).getByText(/Judge VIP Workspace activated/i)).toBeInTheDocument();
     });
 
     fireEvent.click(within(modal).getByLabelText('Close settings'));

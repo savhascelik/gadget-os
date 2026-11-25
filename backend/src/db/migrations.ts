@@ -80,11 +80,24 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_telemetry_user_day ON telemetry_events(user_id, event_type, day_utc);
   `);
 
-  // Phase 6 idempotent column upgrades for live SQLite databases
+  // Phase 6 + Phase 12 idempotent column upgrades for live SQLite databases
   ensureColumn(sqlite, 'users', 'username', 'TEXT');
   ensureColumn(sqlite, 'users', 'avatar_color', "TEXT NOT NULL DEFAULT '#10B981'");
   ensureColumn(sqlite, 'users', 'settings_json', "TEXT NOT NULL DEFAULT '{}'");
-  sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);`);
+  ensureColumn(sqlite, 'users', 'normalized_email', 'TEXT');
+  ensureColumn(sqlite, 'users', 'is_suspended', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'users', 'suspension_reason', 'TEXT');
+  ensureColumn(sqlite, 'users', 'registered_ip', 'TEXT');
+  ensureColumn(sqlite, 'users', 'last_login_ip', 'TEXT');
+  ensureColumn(sqlite, 'users', 'last_login_at', 'TEXT');
+  ensureColumn(sqlite, 'users', 'failed_login_count', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'users', 'locked_until', 'TEXT');
+
+  sqlite.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
+    CREATE INDEX IF NOT EXISTS idx_users_norm_email ON users(normalized_email);
+    CREATE INDEX IF NOT EXISTS idx_users_reg_ip ON users(registered_ip, created_at);
+  `);
 
   ensureColumn(sqlite, 'gadgets', 'visibility', "TEXT NOT NULL DEFAULT 'private'");
   ensureColumn(sqlite, 'gadgets', 'unlisted_token', 'TEXT');
@@ -110,7 +123,7 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
     WHERE visibility = 'unlisted' AND unlisted_token IS NULL AND share_slug IS NOT NULL;
   `);
 
-  // Phase 6 RBAC, Dual-Bucket Economy, AI Usage & Media tables
+  // RBAC, Dual-Bucket Economy, AI Usage & Media tables
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS roles (
       slug TEXT PRIMARY KEY,
@@ -129,7 +142,7 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS magic_invite_codes (
       code_hash TEXT PRIMARY KEY,
       role_slug TEXT NOT NULL DEFAULT 'judge',
-      bonus_credits REAL NOT NULL DEFAULT 10000,
+      bonus_credits REAL NOT NULL DEFAULT 1000,
       max_uses INTEGER,
       uses_count INTEGER NOT NULL DEFAULT 0,
       active INTEGER NOT NULL DEFAULT 1,
@@ -200,5 +213,70 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_media_owner ON media_assets(owner_id);
+  `);
+
+  ensureColumn(sqlite, 'roles', 'hourly_credit_limit', 'REAL NOT NULL DEFAULT -1');
+  ensureColumn(sqlite, 'roles', 'daily_credit_limit', 'REAL NOT NULL DEFAULT -1');
+  ensureColumn(sqlite, 'roles', 'max_daily_compiles', 'INTEGER NOT NULL DEFAULT 20');
+  ensureColumn(sqlite, 'ai_models', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+
+  // Phase 12 Security, Anti-Fraud, Store Deduplication & Admin Audit tables
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS system_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      value_type TEXT NOT NULL DEFAULT 'string',
+      group_name TEXT NOT NULL DEFAULT 'general',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS fraud_detection_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      ip_address TEXT,
+      rule_key TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      risk_score INTEGER NOT NULL DEFAULT 50,
+      action_taken TEXT NOT NULL,
+      details_json TEXT NOT NULL DEFAULT '{}',
+      resolved_at TEXT,
+      resolved_by TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fraud_logs_created ON fraud_detection_logs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS blocked_ips (
+      ip_address TEXT PRIMARY KEY,
+      reason TEXT NOT NULL,
+      expires_at TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS store_install_receipts (
+      store_slug TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (store_slug, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id TEXT PRIMARY KEY,
+      admin_user_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      ip_address TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
+
+    UPDATE credit_wallets
+    SET bonus_credits = 0, total_earned_bonus = 0
+    WHERE bonus_credits > 0 AND total_spent = 0
+      AND user_id IN (SELECT id FROM users WHERE role = 'guest');
   `);
 }

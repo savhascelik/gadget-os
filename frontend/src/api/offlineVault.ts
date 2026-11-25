@@ -122,12 +122,20 @@ export function clearStoredSessionToken(): void {
 }
 
 export function buildOfflineQuota(role: UserRole, compilesUsedToday = 0): QuotaStatus {
+  if (role === 'guest') {
+    return {
+      role,
+      dailyCompileLimit: 0,
+      compilesUsedToday,
+      compilesRemaining: 0,
+      canCompile: false,
+      dayUtc: todayUtc(),
+    };
+  }
   const limit =
     role === 'judge' || role === 'admin' || role === 'pro_user'
       ? Math.max(env.dailyCompileQuotaGuest * 5, 100)
-      : role !== 'guest'
-        ? Math.max(env.dailyCompileQuotaGuest * 2, 40)
-        : env.dailyCompileQuotaGuest;
+      : Math.max(env.dailyCompileQuotaGuest * 2, 40);
   const remaining = Math.max(0, limit - compilesUsedToday);
   return {
     role,

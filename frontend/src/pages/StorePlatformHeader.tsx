@@ -220,7 +220,9 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
             <span>{isLocalReady ? 'On-Device $0.00' : 'Hybrid Safety Net'}</span>
           </span>
 
-          <CreditWalletPopover session={session} theme={theme} onWalletSync={onWalletSync} />
+          {!isGuest && (
+            <CreditWalletPopover session={session} theme={theme} onWalletSync={onWalletSync} />
+          )}
 
           <button
             type="button"

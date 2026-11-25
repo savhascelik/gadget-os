@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { BackendEnv } from '../config/env.js';
 import type { AppDatabase } from '../db/database.js';
 import { type AuthVariables, createGuestUserAndSession } from '../middleware/auth.js';
+import { createRateLimitMiddleware, extractClientIp } from '../middleware/rateLimit.js';
 import { getRolePermissions } from '../services/rbacService.js';
 import type { StoreCategory, StoredGadgetSpec } from '../types.js';
 import {
@@ -134,8 +135,8 @@ export function createStoreRoutes(db: AppDatabase, cfg: BackendEnv) {
     });
   });
 
-  router.post('/:storeSlug/install', (c) => {
-    const storeSlug = c.req.param('storeSlug');
+  router.post('/:storeSlug/install', createRateLimitMiddleware(db, 'store-mutation'), (c) => {
+    const storeSlug = c.req.param('storeSlug') ?? '';
     const sourceRow = db.sqlite
       .prepare(`SELECT * FROM gadgets WHERE visibility = 'public_store' AND store_slug = ? LIMIT 1`)
       .get(storeSlug) as RawGadgetRow | undefined;
@@ -147,7 +148,14 @@ export function createStoreRoutes(db: AppDatabase, cfg: BackendEnv) {
     let user = c.get('user');
     let issuedToken: string | undefined;
     if (!user) {
-      const created = createGuestUserAndSession(db, cfg.jwtSecret, 'guest');
+      const created = createGuestUserAndSession(
+        db,
+        cfg.jwtSecret,
+        'guest',
+        undefined,
+        undefined,
+        extractClientIp(c)
+      );
       user = created.user;
       issuedToken = created.token;
     }
@@ -167,12 +175,20 @@ export function createStoreRoutes(db: AppDatabase, cfg: BackendEnv) {
       );
     }
 
-    db.sqlite
-      .prepare(`UPDATE gadgets SET installs_count = installs_count + 1 WHERE id = ?`)
-      .run(sourceRow.id);
+    const now = new Date().toISOString();
+    const receipt = db.sqlite
+      .prepare(
+        `INSERT OR IGNORE INTO store_install_receipts (store_slug, user_id, created_at) VALUES (?, ?, ?)`
+      )
+      .run(storeSlug, user.id, now);
+
+    if (receipt.changes > 0) {
+      db.sqlite
+        .prepare(`UPDATE gadgets SET installs_count = installs_count + 1 WHERE id = ?`)
+        .run(sourceRow.id);
+    }
 
     const clonedId = `gad_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-    const now = new Date().toISOString();
     const sourceSpec = JSON.parse(sourceRow.spec_json) as StoredGadgetSpec;
     const clonedSpec: StoredGadgetSpec = {
       ...sourceSpec,

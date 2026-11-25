@@ -35,6 +35,9 @@ export interface RolePermissions {
   can_use_carbon_models: boolean;
   max_gadgets: number;
   initial_bonus_credits: number;
+  hourly_credit_limit: number;
+  daily_credit_limit: number;
+  max_daily_compiles: number;
 }
 
 export interface CreditWallet {
@@ -51,7 +54,7 @@ export interface CreditWallet {
 export interface CreditTransaction {
   id: string;
   userId: string;
-  kind: 'bonus_grant' | 'purchase' | 'ai_spend' | 'on_device_free';
+  kind: 'bonus_grant' | 'purchase' | 'ai_spend' | 'on_device_free' | 'admin_adjustment';
   amount: number;
   bonusDelta: number;
   purchasedDelta: number;
@@ -69,6 +72,7 @@ export interface AiModelCatalogItem {
   creditsPer1kOutput: number;
   minCharge: number;
   requiresCarbonPermission: boolean;
+  enabled: boolean;
   unlockedForUser: boolean;
   serverSponsoredAvailable: boolean;
 }

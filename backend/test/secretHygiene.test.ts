@@ -60,7 +60,7 @@ describe('Repository Secret-Leakage, Brand Isolation & Zero God-Files Guardrails
     const trackedFiles = Array.from(trackedSet);
     const googleKeyPattern = new RegExp('AIza' + 'Sy[A-Za-z0-9_-]{20,}');
     const skKeyPattern = new RegExp('\\bsk-' + '[A-Za-z0-9_-]{20,}');
-    const bannedBrandPattern = new RegExp('flow' + 'nie', 'i');
+    const bannedBrandPattern = new RegExp('flow' + 'nie|brow' + 'nie', 'i');
     const uuidFinder = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
     // Irreversible SHA-256 digest of developer's local App Check debug token (never store raw token in repo!)
     const bannedTokenSha256 = '9573b8901974e11cff3a0f8bfd197b04c4c78ba6a4ef7ab3d2809fb4140fd21f';
@@ -109,6 +109,13 @@ describe('Repository Secret-Leakage, Brand Isolation & Zero God-Files Guardrails
       'VITE_FIREBASE_APP_ID',
       'VITE_RECAPTCHA_SITE_KEY',
       'VITE_APPCHECK_DEBUG_TOKEN',
+      'FIREBASE_API_KEY',
+      'FIREBASE_PROJECT_ID',
+      'FIREBASE_APP_ID',
+      'FIREBASE_APPCHECK_DEBUG_TOKEN',
+      'ADMIN_USERNAME',
+      'ADMIN_EMAIL',
+      'ADMIN_PASSWORD',
       'SERVER_GEMINI_API_KEY',
       'CARBON_API_KEY',
     ];

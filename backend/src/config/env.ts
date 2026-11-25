@@ -25,6 +25,13 @@ export interface BackendEnv {
   guestBonusCredits: number;
   mediaStorageDir: string;
   serverGeminiApiKey: string;
+  firebaseApiKey: string;
+  firebaseProjectId: string;
+  firebaseAppId: string;
+  firebaseAppCheckDebugToken: string;
+  adminUsername: string;
+  adminEmail: string;
+  adminPassword: string;
   carbonApiBaseUrl: string;
   carbonApiKey: string;
   carbonModelId: string;
@@ -101,14 +108,25 @@ export function parseBackendEnv(raw: Record<string, string | undefined>): Backen
     dailyCompileQuotaGuest: readInt(
       raw.DAILY_COMPILE_QUOTA_GUEST ?? raw.VITE_DAILY_COMPILE_QUOTA_GUEST,
       20,
-      1
+      0
     ),
     judgeInviteCode: str('JUDGE_INVITE_CODE', null, 'GADGETOS-JUDGE-VIP-2026'),
-    signupBonusCredits: readFloat(raw.SIGNUP_BONUS_CREDITS, 250, 0),
-    judgeBonusCredits: readFloat(raw.JUDGE_BONUS_CREDITS, 10000, 0),
-    guestBonusCredits: readFloat(raw.GUEST_BONUS_CREDITS, 60, 0),
+    signupBonusCredits: readFloat(raw.SIGNUP_BONUS_CREDITS, 50, 0),
+    judgeBonusCredits: readFloat(raw.JUDGE_BONUS_CREDITS, 1000, 0),
+    guestBonusCredits: readFloat(raw.GUEST_BONUS_CREDITS, 0, 0),
     mediaStorageDir: str('MEDIA_STORAGE_DIR', null, path.resolve(__dirname, '../../data/media')),
     serverGeminiApiKey: str('SERVER_GEMINI_API_KEY', 'GEMINI_API_KEY', ''),
+    firebaseApiKey: str('FIREBASE_API_KEY', 'VITE_FIREBASE_API_KEY', ''),
+    firebaseProjectId: str('FIREBASE_PROJECT_ID', 'VITE_FIREBASE_PROJECT_ID', ''),
+    firebaseAppId: str('FIREBASE_APP_ID', 'VITE_FIREBASE_APP_ID', ''),
+    firebaseAppCheckDebugToken: str(
+      'FIREBASE_APPCHECK_DEBUG_TOKEN',
+      'VITE_APPCHECK_DEBUG_TOKEN',
+      ''
+    ),
+    adminUsername: str('ADMIN_USERNAME', null, ''),
+    adminEmail: str('ADMIN_EMAIL', null, ''),
+    adminPassword: str('ADMIN_PASSWORD', null, ''),
     carbonApiBaseUrl: str(
       'CARBON_API_BASE_URL',
       null,

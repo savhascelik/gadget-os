@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { AppDatabase } from '../src/db/database.js';
 import { runDatabaseMigrations } from '../src/db/migrations.js';
+import { grantCredits } from '../src/services/creditService.js';
 import { generateGadgetPngIcon } from '../src/utils/pngIcon.js';
 
 const SAMPLE_SPEC = {
@@ -44,8 +45,10 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
         judgeInviteCode: 'TEST-VIP-JUDGE-CODE',
         signupBonusCredits: 250,
         judgeBonusCredits: 10000,
-        guestBonusCredits: 60,
+        guestBonusCredits: 0,
         serverGeminiApiKey: 'test-only-gemini-placeholder',
+        firebaseApiKey: '',
+        firebaseProjectId: '',
         carbonApiBaseUrl: 'https://mock-carbon.local/v1',
         carbonApiKey: 'test-only-carbon-placeholder',
         carbonModelId: 'gemini-3.8-flash',
@@ -129,9 +132,9 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     expect(meJson.user.displayName).toBe('Countess Ada');
     expect(meJson.user.avatarColor).toBe('#059669');
 
-    // 4. Guest session creates a Gadget -> upgrades via register -> keeps Gadget + receives +250 signup bonus
+    // 4. Guest session starts at 0 credits, creates a Gadget -> upgrades via register -> keeps Gadget + receives 250 signup bonus
     const guestSession = await (await app.request('/api/v1/auth/session', { method: 'POST' })).json();
-    expect(guestSession.wallet.bonusCredits).toBe(60);
+    expect(guestSession.wallet.bonusCredits).toBe(0);
 
     const gRes = await app.request('/api/v1/gadgets', {
       method: 'POST',
@@ -158,7 +161,7 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     expect(upgradeRes.status).toBe(201);
     const upgraded = await upgradeRes.json();
     expect(upgraded.user.id).toBe(guestSession.user.id);
-    expect(upgraded.wallet.bonusCredits).toBe(310); // 60 starter + 250 signup bonus
+    expect(upgraded.wallet.bonusCredits).toBe(250); // 0 guest starter + 250 signup bonus
 
     const ownedAfterUpgrade = await (
       await app.request('/api/v1/gadgets', {
@@ -211,7 +214,12 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     expect(judge2.wallet.bonusCredits).toBe(10000);
   });
 
-  it('drains bonus_credits first before purchased_credits, charges 0.00 for on_device Nano runs, and returns 402 when depleted', async () => {
+  it('drains bonus_credits first before purchased_credits via /ai/cloud, charges 0.00 for on_device Nano runs, and returns 402 when depleted', async () => {
+    // Allow uncapped velocity in this specific unit test so we can test large 200+90 credit drains
+    db.sqlite
+      .prepare(`UPDATE roles SET hourly_credit_limit = -1, daily_credit_limit = -1 WHERE slug = 'free_user'`)
+      .run();
+
     const reg = await (
       await app.request('/api/v1/auth/register', {
         method: 'POST',
@@ -229,50 +237,60 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     };
 
     // Add 100 purchased credits -> 250 bonus + 100 purchased = 350 total
-    const topup = await (
-      await app.request('/api/v1/credits/grant-demo-pack', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ bucket: 'purchased', amount: 100 }),
-      })
-    ).json();
-    expect(topup.wallet.bonusCredits).toBe(250);
-    expect(topup.wallet.purchasedCredits).toBe(100);
-    expect(topup.wallet.totalBalance).toBe(350);
+    const afterTopup = grantCredits(db.sqlite, reg.user.id, 100, 'purchased', 'Test purchased pack');
+    expect(afterTopup.bonusCredits).toBe(250);
+    expect(afterTopup.purchasedCredits).toBe(100);
+    expect(afterTopup.totalBalance).toBe(350);
 
-    // Spend 200 credits viagemini-3.8-flash (1.0/1k in, 3.0/1k out -> 200k in = 200 credits)
-    const spend1 = await app.request('/api/v1/credits/meter-client-usage', {
+    // Spend 200 credits via server /ai/cloud gemini-3.8-flash (1.0/1k in -> 200k in = 200 credits)
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+          usageMetadata: { promptTokenCount: 200000, candidatesTokenCount: 0 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const spend1 = await app.request('/api/v1/ai/cloud', {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        source: 'cloud_master',
+        taskType: 'master_task',
         modelId: 'gemini-3.8-flash',
-        promptTokens: 200000,
-        completionTokens: 0,
+        prompt: 'Analyze ledger batch 1',
       }),
     });
     expect(spend1.status).toBe(200);
     const spend1Json = await spend1.json();
-    expect(spend1Json.charged).toBe(200);
-    expect(spend1Json.wallet.bonusCredits).toBe(50);
-    expect(spend1Json.wallet.purchasedCredits).toBe(100); // Purchased untouched!
+    expect(spend1Json.usage.creditsCharged).toBe(200);
+    expect(spend1Json.usage.walletAfter.bonusCredits).toBe(50);
+    expect(spend1Json.usage.walletAfter.purchasedCredits).toBe(100); // Purchased untouched!
 
     // Spend 90 credits -> drains remaining 50 bonus + 40 from purchased (leaving 60 purchased)
-    const spend2 = await app.request('/api/v1/credits/meter-client-usage', {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+          usageMetadata: { promptTokenCount: 90000, candidatesTokenCount: 0 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const spend2 = await app.request('/api/v1/ai/cloud', {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        source: 'cloud_master',
+        taskType: 'master_task',
         modelId: 'gemini-3.8-flash',
-        promptTokens: 90000,
-        completionTokens: 0,
+        prompt: 'Analyze ledger batch 2',
       }),
     });
     expect(spend2.status).toBe(200);
     const spend2Json = await spend2.json();
-    expect(spend2Json.charged).toBe(90);
-    expect(spend2Json.wallet.bonusCredits).toBe(0);
-    expect(spend2Json.wallet.purchasedCredits).toBe(60);
+    expect(spend2Json.usage.creditsCharged).toBe(90);
+    expect(spend2Json.usage.walletAfter.bonusCredits).toBe(0);
+    expect(spend2Json.usage.walletAfter.purchasedCredits).toBe(60);
 
     // Local Gemini Nano run charges 0.00 and records creditsSaved > 0
     const nanoRun = await app.request('/api/v1/credits/meter-client-usage', {
@@ -302,15 +320,33 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     const telJson = await telRes.json();
     expect(telJson.metrics.onDeviceRuns).toBe(1);
 
-    // Attempting 80 credits when only 60 remain -> 402 Insufficient credits
-    const depletedRes = await app.request('/api/v1/credits/meter-client-usage', {
+    // Drain remaining 60 credits, then verify next request returns 402 Insufficient credits (< min_charge 4.0)
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+          usageMetadata: { promptTokenCount: 60000, candidatesTokenCount: 0 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    await app.request('/api/v1/ai/cloud', {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        source: 'cloud_master',
+        taskType: 'master_task',
         modelId: 'gemini-3.8-flash',
-        promptTokens: 80000,
-        completionTokens: 0,
+        prompt: 'Drain remaining 60 credits',
+      }),
+    });
+
+    const depletedRes = await app.request('/api/v1/ai/cloud', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        taskType: 'master_task',
+        modelId: 'gemini-3.8-flash',
+        prompt: 'Attempt with 0 balance',
       }),
     });
     expect(depletedRes.status).toBe(402);
@@ -651,15 +687,25 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     const unconfigured = createApp({
       sqliteDbPath: ':memory:',
       serverGeminiApiKey: '',
+      firebaseApiKey: '',
+      firebaseProjectId: '',
       carbonApiKey: '',
     });
-    const guestSession = await (
-      await unconfigured.app.request('/api/v1/auth/session', { method: 'POST' })
+    const memberSession = await (
+      await unconfigured.app.request('/api/v1/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'unconfigured_member',
+          email: 'unconf@example.com',
+          password: 'MemberPassword123!',
+        }),
+      })
     ).json();
     const fallback503 = await unconfigured.app.request('/api/v1/ai/cloud', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${guestSession.token}`,
+        Authorization: `Bearer ${memberSession.token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({

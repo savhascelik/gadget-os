@@ -110,7 +110,7 @@ export async function fetchCreditsOverview(): Promise<CreditsOverviewPayload> {
 }
 
 export async function meterClientUsage(params: {
-  source: 'on_device' | 'on_device_run' | 'in_cloud' | 'cloud_master';
+  source: 'on_device' | 'on_device_run';
   modelId?: string;
   taskType?: string;
   promptTokens?: number;
@@ -118,12 +118,17 @@ export async function meterClientUsage(params: {
   gadgetId?: string;
   latencyMs?: number;
 }): Promise<{ charged: number; creditsSaved: number; wallet: CreditWallet }> {
+  const safePayload = {
+    ...params,
+    source: params.source === 'on_device_run' ? ('on_device_run' as const) : ('on_device' as const),
+    modelId: 'gemini-nano-local',
+  };
   try {
     const res = await apiRequest<{ charged: number; creditsSaved: number; wallet: CreditWallet }>(
       '/credits/meter-client-usage',
       {
         method: 'POST',
-        body: JSON.stringify(params),
+        body: JSON.stringify(safePayload),
       }
     );
     notifyWalletUpdated(res.wallet);
@@ -132,101 +137,20 @@ export async function meterClientUsage(params: {
     const sess = ensureOfflineSession();
     const wallet = readOfflineWallet(sess.user.id, sess.user.role);
     const now = new Date().toISOString();
-    const isFree =
-      params.source === 'on_device' ||
-      params.source === 'on_device_run' ||
-      params.modelId === 'gemini-nano-local';
-
-    if (isFree) {
-      appendOfflineTransaction({
-        id: `ctx_${crypto.randomUUID().slice(0, 12)}`,
-        userId: sess.user.id,
-        kind: 'on_device_free',
-        amount: 0,
-        bonusDelta: 0,
-        purchasedDelta: 0,
-        balanceAfter: wallet.totalBalance,
-        description: 'Local Gemini Nano run ($0.00)',
-        modelId: 'gemini-nano-local',
-        createdAt: now,
-      });
-      notifyWalletUpdated(wallet);
-      return { charged: 0, creditsSaved: 0.6, wallet };
-    }
-
-    const cost = Math.min(wallet.totalBalance, params.source === 'cloud_master' ? 2.5 : 0.8);
-    const fromBonus = Math.min(wallet.bonusCredits, cost);
-    const fromPurchased = Number((cost - fromBonus).toFixed(4));
-    const nextWallet: CreditWallet = {
-      ...wallet,
-      bonusCredits: Number((wallet.bonusCredits - fromBonus).toFixed(4)),
-      purchasedCredits: Number((wallet.purchasedCredits - fromPurchased).toFixed(4)),
-      totalBalance: Number((wallet.totalBalance - cost).toFixed(4)),
-      totalSpent: Number((wallet.totalSpent + cost).toFixed(4)),
-      updatedAt: now,
-    };
     appendOfflineTransaction({
       id: `ctx_${crypto.randomUUID().slice(0, 12)}`,
       userId: sess.user.id,
-      kind: 'ai_spend',
-      amount: -cost,
-      bonusDelta: -fromBonus,
-      purchasedDelta: -fromPurchased,
-      balanceAfter: nextWallet.totalBalance,
-      description: `Client cloud AI (${params.modelId ?? env.architectModel})`,
-      modelId: params.modelId ?? env.architectModel,
+      kind: 'on_device_free',
+      amount: 0,
+      bonusDelta: 0,
+      purchasedDelta: 0,
+      balanceAfter: wallet.totalBalance,
+      description: 'Local Gemini Nano run ($0.00)',
+      modelId: 'gemini-nano-local',
       createdAt: now,
     });
-    notifyWalletUpdated(nextWallet);
-    return { charged: cost, creditsSaved: 0, wallet: nextWallet };
-  }
-}
-
-export async function grantDemoCreditPack(
-  bucket: 'purchased' | 'bonus' = 'purchased',
-  amount = 100
-): Promise<{ granted: number; bucket: 'purchased' | 'bonus'; wallet: CreditWallet }> {
-  try {
-    const res = await apiRequest<{
-      granted: number;
-      bucket: 'purchased' | 'bonus';
-      wallet: CreditWallet;
-    }>('/credits/grant-demo-pack', {
-      method: 'POST',
-      body: JSON.stringify({ bucket, amount }),
-    });
-    notifyWalletUpdated(res.wallet);
-    return res;
-  } catch {
-    const sess = ensureOfflineSession();
-    const prev = readOfflineWallet(sess.user.id, sess.user.role);
-    const now = new Date().toISOString();
-    const bonusDelta = bucket === 'bonus' ? amount : 0;
-    const purchasedDelta = bucket === 'purchased' ? amount : 0;
-    const nextWallet: CreditWallet = {
-      ...prev,
-      bonusCredits: Number((prev.bonusCredits + bonusDelta).toFixed(4)),
-      purchasedCredits: Number((prev.purchasedCredits + purchasedDelta).toFixed(4)),
-      totalBalance: Number((prev.totalBalance + amount).toFixed(4)),
-      totalEarnedBonus: Number((prev.totalEarnedBonus + bonusDelta).toFixed(4)),
-      totalPurchased: Number((prev.totalPurchased + purchasedDelta).toFixed(4)),
-      updatedAt: now,
-    };
-    appendOfflineTransaction({
-      id: `ctx_${crypto.randomUUID().slice(0, 12)}`,
-      userId: sess.user.id,
-      kind: bucket === 'purchased' ? 'purchase' : 'bonus_grant',
-      amount,
-      bonusDelta,
-      purchasedDelta,
-      balanceAfter: nextWallet.totalBalance,
-      description:
-        bucket === 'purchased' ? 'Purchased credit pack top-up' : 'Promotional bonus credit grant',
-      modelId: null,
-      createdAt: now,
-    });
-    notifyWalletUpdated(nextWallet);
-    return { granted: amount, bucket, wallet: nextWallet };
+    notifyWalletUpdated(wallet);
+    return { charged: 0, creditsSaved: 0.6, wallet };
   }
 }
 
@@ -260,7 +184,6 @@ export async function callServerCloudAi(
 export const creditsAiClient = {
   fetchCreditsOverview,
   meterClientUsage,
-  grantDemoCreditPack,
   fetchAiModelCatalog,
   callServerCloudAi,
 };

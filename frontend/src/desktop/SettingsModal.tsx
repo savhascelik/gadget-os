@@ -3,7 +3,7 @@ import { Check, X } from 'lucide-react';
 import type { SessionState } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
-import { FirebaseCredentialsPanel } from './settings/FirebaseCredentialsPanel';
+import { AiPreferencesPanel } from './settings/AiPreferencesPanel';
 import { SessionAccountPanel } from './settings/SessionAccountPanel';
 
 export interface SettingsModalProps {
@@ -13,7 +13,7 @@ export interface SettingsModalProps {
   cfg: FrontendEnv;
   dict: UiDictionary;
   session: SessionState | null;
-  onJudgeQuickLogin: () => Promise<void>;
+  onRedeemJudgeInvite?: (code: string) => Promise<void>;
   onClaimAccount: (params: {
     email: string;
     password: string;
@@ -29,7 +29,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   cfg,
   dict,
   session,
-  onJudgeQuickLogin,
+  onRedeemJudgeInvite,
   onClaimAccount,
   onArchitectModelSaved,
 }) => {
@@ -64,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         >
           <div>
             <h2 className="text-sm font-semibold tracking-tight">
-              Workspace Session &amp; Firebase AI Logic Connection
+              Workspace Session &amp; AI Architect Preferences
             </h2>
             <p className={`mt-0.5 text-xs ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}>
               Active Architect:{' '}
@@ -127,15 +127,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             inputClasses={inputClasses}
             dict={dict}
             session={session}
-            onJudgeQuickLogin={onJudgeQuickLogin}
+            onRedeemJudgeInvite={onRedeemJudgeInvite}
             onClaimAccount={onClaimAccount}
             onStatus={setStatusMessage}
             onError={setErrorMessage}
           />
-          <FirebaseCredentialsPanel
+          <AiPreferencesPanel
             isLight={isLight}
             inputClasses={inputClasses}
             cfg={cfg}
+            session={session}
             canUseCarbonModels={Boolean(
               session?.permissions?.can_use_carbon_models || session?.user.role === 'judge'
             )}

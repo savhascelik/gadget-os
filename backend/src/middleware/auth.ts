@@ -47,16 +47,16 @@ export function extractBearerToken(authHeader: string | undefined): string | nul
   return match ? match[1].trim() : null;
 }
 
-export function resolveSessionUser(
+export function resolveSessionUserDetailed(
   db: AppDatabase,
   rawToken: string | null,
   jwtSecret: string
-): UserRecord | null {
-  if (!rawToken) return null;
+): { user: UserRecord | null; suspended: boolean } {
+  if (!rawToken) return { user: null, suspended: false };
   const tokenHash = hashSessionToken(rawToken, jwtSecret);
   const row = db.sqlite
     .prepare(
-      `SELECT u.id, u.username, u.role, u.email, u.display_name, u.avatar_color, u.created_at
+      `SELECT u.id, u.username, u.role, u.email, u.display_name, u.avatar_color, u.is_suspended, u.created_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -69,25 +69,42 @@ export function resolveSessionUser(
         email: string | null;
         display_name: string;
         avatar_color: string | null;
+        is_suspended: number;
         created_at: string;
       }
     | undefined;
 
-  if (!row) return null;
+  if (!row) return { user: null, suspended: false };
+
+  if (Number(row.is_suspended || 0) === 1) {
+    db.sqlite.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
+    return { user: null, suspended: true };
+  }
 
   db.sqlite
     .prepare(`UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`)
     .run(new Date().toISOString(), tokenHash);
 
   return {
-    id: row.id,
-    username: row.username ?? null,
-    role: normalizeUserRole(row.role),
-    email: row.email,
-    displayName: row.display_name,
-    avatarColor: row.avatar_color || '#10B981',
-    createdAt: row.created_at,
+    suspended: false,
+    user: {
+      id: row.id,
+      username: row.username ?? null,
+      role: normalizeUserRole(row.role),
+      email: row.email,
+      displayName: row.display_name,
+      avatarColor: row.avatar_color || '#10B981',
+      createdAt: row.created_at,
+    },
   };
+}
+
+export function resolveSessionUser(
+  db: AppDatabase,
+  rawToken: string | null,
+  jwtSecret: string
+): UserRecord | null {
+  return resolveSessionUserDetailed(db, rawToken, jwtSecret).user;
 }
 
 export function createSessionForUser(db: AppDatabase, userId: string, jwtSecret: string): string {
@@ -105,7 +122,8 @@ export function createGuestUserAndSession(
   jwtSecret: string,
   role: UserRole = 'guest',
   displayName?: string,
-  overrideInitialBonus?: number
+  overrideInitialBonus?: number,
+  clientIp?: string
 ): { user: UserRecord; token: string } {
   const id = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const now = new Date().toISOString();
@@ -116,10 +134,11 @@ export function createGuestUserAndSession(
 
   db.sqlite
     .prepare(
-      `INSERT INTO users (id, username, role, email, display_name, avatar_color, settings_json, created_at)
-       VALUES (?, NULL, ?, NULL, ?, ?, '{}', ?)`
+      `INSERT INTO users (
+        id, username, role, email, display_name, avatar_color, settings_json, registered_ip, created_at
+      ) VALUES (?, NULL, ?, NULL, ?, ?, '{}', ?, ?)`
     )
-    .run(id, role, resolvedName, avatarColor, now);
+    .run(id, role, resolvedName, avatarColor, clientIp ?? null, now);
 
   const perms = getRolePermissions(db.sqlite, role);
   const initialBonus = overrideInitialBonus ?? perms.initial_bonus_credits;
@@ -148,7 +167,10 @@ export function createGuestUserAndSession(
 export function createAuthMiddleware(db: AppDatabase, jwtSecret: string) {
   return async (c: Context<{ Variables: AuthVariables }>, next: Next) => {
     const rawToken = extractBearerToken(c.req.header('Authorization'));
-    const user = resolveSessionUser(db, rawToken, jwtSecret);
+    const { user, suspended } = resolveSessionUserDetailed(db, rawToken, jwtSecret);
+    if (suspended) {
+      return c.json({ error: 'Account suspended.', code: 'ACCOUNT_SUSPENDED' }, 403);
+    }
     c.set('user', user);
     c.set('rawToken', rawToken);
     await next();

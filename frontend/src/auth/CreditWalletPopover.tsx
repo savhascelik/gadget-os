@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Coins, Cpu, Loader2, Plus, ShieldCheck, Zap } from 'lucide-react';
-import { fetchCreditsOverview, grantDemoCreditPack } from '../api/creditsAiClient';
+import { Coins, Cpu, ShieldCheck, Zap } from 'lucide-react';
+import { fetchCreditsOverview } from '../api/creditsAiClient';
 import { subscribeWalletUpdates } from '../api/offlineVault';
 import type { CreditTransaction, CreditWallet, SessionState } from '../api/types';
 import type { OsThemeMode } from '../config/env';
@@ -25,7 +25,6 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
   const [open, setOpen] = useState(false);
   const [wallet, setWallet] = useState<CreditWallet | null>(session?.wallet ?? null);
   const [transactions, setTransactions] = useState<CreditTransaction[]>([]);
-  const [toppingUp, setToppingUp] = useState(false);
 
   useEffect(() => {
     if (session?.wallet) setWallet(session.wallet);
@@ -45,26 +44,20 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
   }, []);
 
   useEffect(() => {
-    if (open) {
+    if (open && session && session.user.role !== 'guest') {
       void refreshOverview();
     }
-  }, [open, refreshOverview]);
+  }, [open, refreshOverview, session]);
 
-  const handleTopUp = async () => {
-    setToppingUp(true);
-    try {
-      await grantDemoCreditPack('purchased', 100);
-      await refreshOverview();
-    } finally {
-      setToppingUp(false);
-    }
-  };
+  if (!session || session.user.role === 'guest') {
+    return null;
+  }
 
-  const total = wallet?.totalBalance ?? session?.wallet?.totalBalance ?? 25;
-  const bonus = wallet?.bonusCredits ?? session?.wallet?.bonusCredits ?? total;
-  const purchased = wallet?.purchasedCredits ?? session?.wallet?.purchasedCredits ?? 0;
-  const isJudge = session?.user.role === 'judge';
-  const canCarbon = Boolean(session?.permissions?.can_use_carbon_models || isJudge);
+  const total = wallet?.totalBalance ?? session.wallet?.totalBalance ?? 0;
+  const bonus = wallet?.bonusCredits ?? session.wallet?.bonusCredits ?? total;
+  const purchased = wallet?.purchasedCredits ?? session.wallet?.purchasedCredits ?? 0;
+  const isJudge = session.user.role === 'judge';
+  const canCarbon = Boolean(session.permissions?.can_use_carbon_models || isJudge);
 
   return (
     <div className="relative">
@@ -128,7 +121,7 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
                   : 'border-white/10 bg-[#171A22] text-zinc-200'
               }`}
             >
-              Role: {session?.user.role ?? 'guest'}
+              Role: {session.user.role}
             </span>
             {canCarbon && (
               <span
@@ -177,25 +170,6 @@ export const CreditWalletPopover: React.FC<CreditWalletPopoverProps> = ({
               </span>
             </div>
           </div>
-
-          <button
-            type="button"
-            disabled={toppingUp}
-            data-testid="wallet-topup-demo-btn"
-            onClick={handleTopUp}
-            className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-medium transition disabled:opacity-50 ${
-              isLight
-                ? 'border-sky-600/40 bg-sky-50 text-sky-800 hover:bg-sky-100'
-                : 'border-sky-400/35 bg-sky-400/12 text-sky-200 hover:bg-sky-400/20'
-            }`}
-          >
-            {toppingUp ? (
-              <Loader2 size={12} strokeWidth={1.5} className="animate-spin" />
-            ) : (
-              <Plus size={12} strokeWidth={1.5} />
-            )}
-            <span>+ Top Up Demo Pack (+100 Purchased Credits)</span>
-          </button>
 
           <div className="mt-3">
             <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">

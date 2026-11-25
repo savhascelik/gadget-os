@@ -1,24 +1,25 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import {
-  getAI, getGenerativeModel, GoogleAIBackend, InferenceMode,
-  type AI, type GenerativeModel, type HybridParams, type ModelParams,
+  getAI,
+  getGenerativeModel,
+  GoogleAIBackend,
+  type AI,
+  type GenerativeModel,
+  type HybridParams,
+  type ModelParams,
 } from 'firebase/ai';
 import { env as baseFrontendEnv, isFirebaseConfigured, type FrontendEnv } from '../config/env';
-import { getEffectiveEnv, loadRuntimeFirebaseOverrides } from '../config/runtimeKeys';
+import { getEffectiveEnv } from '../config/runtimeKeys';
 
 export const APPCHECK_DEBUG_TOKEN_STORAGE_KEY = 'gadgetos:appcheck_debug_token:v1';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-let bootBoundDebugToken: string | null = null;
 
 export function getOrCreateLocalAppCheckDebugToken(explicitToken?: string): string {
   const fallbackUuid = '8f4e2a90-7b3d-4c1a-9e8f-5d6c7b8a9e01';
   const candidateOverride =
-    explicitToken?.trim() ||
-    loadRuntimeFirebaseOverrides().appCheckDebugToken?.trim() ||
-    baseFrontendEnv.firebase.appCheckDebugToken?.trim() ||
-    '';
+    explicitToken?.trim() || baseFrontendEnv.firebase.appCheckDebugToken?.trim() || '';
 
   if (candidateOverride && UUID_PATTERN.test(candidateOverride)) {
     try {
@@ -48,52 +49,13 @@ export function getOrCreateLocalAppCheckDebugToken(explicitToken?: string): stri
   }
 }
 
-export function setLocalAppCheckDebugToken(rawToken: string): {
-  valid: boolean;
-  requiresReload: boolean;
-  token: string;
-} {
-  const cleaned = rawToken.trim();
-  if (!cleaned) {
-    return { valid: true, requiresReload: false, token: getOrCreateLocalAppCheckDebugToken() };
-  }
-  if (!UUID_PATTERN.test(cleaned)) {
-    return { valid: false, requiresReload: false, token: cleaned };
-  }
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(APPCHECK_DEBUG_TOKEN_STORAGE_KEY, cleaned);
-    }
-    (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN = cleaned;
-  } catch {
-    // Ignore
-  }
-  const requiresReload = Boolean(
-    bootBoundDebugToken && bootBoundDebugToken.toLowerCase() !== cleaned.toLowerCase()
-  );
-  return { valid: true, requiresReload, token: cleaned };
-}
-
-// Pre-bind debug token on localhost at module load BEFORE @firebase/app-check locks debugState!
-if (typeof window !== 'undefined') {
-  const bootHost = window.location?.hostname ?? '';
-  if (bootHost === 'localhost' || bootHost === '127.0.0.1') {
-    const bootOverrides = loadRuntimeFirebaseOverrides();
-    if (bootOverrides.appCheckDebug !== false) {
-      bootBoundDebugToken = getOrCreateLocalAppCheckDebugToken();
-      (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN =
-        bootBoundDebugToken;
-    }
-  }
-}
-
 export class CloudCredentialsRequiredError extends Error {
   public readonly code = 'CLOUD_CREDENTIALS_REQUIRED';
 
   constructor(message?: string) {
     super(
       message ??
-        'Firebase AI Logic credentials are required in .env or Cloud AI Setup (VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID).'
+        'Cloud Master requires an authenticated Backend Cloud AI session (/api/v1/ai/cloud).'
     );
     this.name = 'CloudCredentialsRequiredError';
   }
@@ -176,28 +138,14 @@ export function ensureFirebaseAI(cfg: FrontendEnv = getEffectiveEnv()): {
     cachedCredentialsSignature = signature;
   }
 
-  if (!cachedAppCheck && typeof window !== 'undefined') {
-    const host = window.location?.hostname ?? '';
-    const isLocalhost = host === 'localhost' || host === '127.0.0.1';
-    const shouldUseDebugToken =
-      Boolean(cfg.firebase.appCheckDebug) || (isLocalhost && !cfg.firebase.recaptchaSiteKey);
-
-    if (shouldUseDebugToken) {
-      const debugUuid = getOrCreateLocalAppCheckDebugToken();
-      (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN = debugUuid;
-    }
-
-    if (shouldUseDebugToken || cfg.firebase.recaptchaSiteKey) {
-      try {
-        cachedAppCheck = initializeAppCheck(cachedApp, {
-          provider: new ReCaptchaEnterpriseProvider(
-            cfg.firebase.recaptchaSiteKey || 'localhost-debug-token-mode'
-          ),
-          isTokenAutoRefreshEnabled: true,
-        });
-      } catch {
-        // AppCheck already initialized on this FirebaseApp instance
-      }
+  if (!cachedAppCheck && typeof window !== 'undefined' && cfg.firebase.recaptchaSiteKey) {
+    try {
+      cachedAppCheck = initializeAppCheck(cachedApp, {
+        provider: new ReCaptchaEnterpriseProvider(cfg.firebase.recaptchaSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch {
+      // AppCheck already initialized on this FirebaseApp instance
     }
   }
 
@@ -213,7 +161,14 @@ export function isTransientCloudModelError(err: unknown): boolean {
   if (status === 401 || status === 403 || status === 400) {
     return false;
   }
-  if (status === 500 || status === 502 || status === 503 || status === 504 || status === 429 || status === 404) {
+  if (
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    status === 429 ||
+    status === 404
+  ) {
     return true;
   }
   const msg = err instanceof Error ? err.message : String(err);
@@ -269,35 +224,6 @@ export async function generateCloudContentWithFailover(
   }
 
   throw lastError instanceof Error ? lastError : new Error('Cloud inference failed.');
-}
-
-export async function testLiveCloudConnection(
-  cfg: FrontendEnv = getEffectiveEnv()
-): Promise<{ ok: true; model: string; reply: string }> {
-  try {
-    const { result, usedModel } = await generateCloudContentWithFailover(
-      (modelId) => ({
-        mode: InferenceMode.ONLY_IN_CLOUD,
-        inCloudParams: { model: modelId },
-      }),
-      'Reply with the single word READY.',
-      cfg
-    );
-    return {
-      ok: true,
-      model: usedModel,
-      reply: result.response.text().trim() || 'READY',
-    };
-  } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : String(err);
-    if (/App Check token is invalid/i.test(rawMsg) || /401|403/.test(rawMsg)) {
-      const debugUuid = getOrCreateLocalAppCheckDebugToken(cfg.firebase.appCheckDebugToken);
-      throw new Error(
-        `Firebase App Check rejected localhost request (401). Ensure Debug Token (${debugUuid}) is added in Firebase Console -> App Check -> Apps -> ${cfg.firebase.projectId} Web App -> Manage debug tokens, then refresh the page (F5).`
-      );
-    }
-    throw err;
-  }
 }
 
 export function resolveGenerativeModel(

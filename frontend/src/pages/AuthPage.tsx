@@ -143,9 +143,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
             <div className={benefitCardCls}>
               <Coins size={18} strokeWidth={1.5} className="text-emerald-400" />
-              <h2 className="mt-3 text-xs font-semibold">250 Free Signup Bonus Credits</h2>
+              <h2 className="mt-3 text-xs font-semibold">50 Starter Bonus Credits</h2>
               <p className={`mt-1 text-xs leading-relaxed ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}>
-                Dual-bucket wallet grants 250 bonus credits immediately while on-device Nano runs cost 0.00 cr.
+                Dual-bucket wallet grants 50 starter bonus credits immediately while on-device Nano runs cost 0.00 cr.
               </p>
             </div>
             <div className={benefitCardCls}>

@@ -10,6 +10,7 @@ export interface RawAiModelRow {
   credits_per_1k_output: number;
   min_charge: number;
   requires_carbon_permission: number;
+  enabled: number;
   sort_order: number;
 }
 
@@ -27,6 +28,7 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
       credits_per_1k_output: 0,
       min_charge: 0,
       requires_carbon_permission: 0,
+      enabled: 1,
       sort_order: 1,
     },
     {
@@ -37,6 +39,7 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
       credits_per_1k_output: 0.75,
       min_charge: 1.0,
       requires_carbon_permission: 0,
+      enabled: 1,
       sort_order: 2,
     },
     {
@@ -47,6 +50,7 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
       credits_per_1k_output: 1.8,
       min_charge: 2.5,
       requires_carbon_permission: 0,
+      enabled: 1,
       sort_order: 3,
     },
     {
@@ -57,6 +61,7 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
       credits_per_1k_output: 3.0,
       min_charge: 4.0,
       requires_carbon_permission: 0,
+      enabled: 1,
       sort_order: 4,
     },
     {
@@ -67,6 +72,7 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
       credits_per_1k_output: 6.0,
       min_charge: 8.0,
       requires_carbon_permission: 1,
+      enabled: 1,
       sort_order: 5,
     },
   ];
@@ -74,16 +80,9 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
   const stmt = sqlite.prepare(`
     INSERT INTO ai_models (
       id, display_name, tier, credits_per_1k_input, credits_per_1k_output,
-      min_charge, requires_carbon_permission, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      display_name = excluded.display_name,
-      tier = excluded.tier,
-      credits_per_1k_input = excluded.credits_per_1k_input,
-      credits_per_1k_output = excluded.credits_per_1k_output,
-      min_charge = excluded.min_charge,
-      requires_carbon_permission = excluded.requires_carbon_permission,
-      sort_order = excluded.sort_order
+      min_charge, requires_carbon_permission, enabled, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO NOTHING
   `);
 
   for (const m of models) {
@@ -95,6 +94,7 @@ export function seedAiModels(sqlite: DatabaseSync, cfg: BackendEnv): void {
       m.credits_per_1k_output,
       m.min_charge,
       m.requires_carbon_permission,
+      m.enabled,
       m.sort_order
     );
   }
@@ -133,9 +133,12 @@ export function listModelCatalogForPermissions(
     .prepare(`SELECT * FROM ai_models ORDER BY sort_order ASC`)
     .all() as unknown as RawAiModelRow[];
 
+  const hasFirebaseServerLogic = Boolean(cfg.firebaseApiKey && cfg.firebaseProjectId);
+
   return rows.map((m) => {
+    const isEnabled = (m.enabled ?? 1) === 1;
     const requiresCarbon = m.requires_carbon_permission === 1;
-    const unlockedForUser =
+    const rolePermitted =
       m.tier === 'local_free'
         ? permissions.can_run_local_nano
         : requiresCarbon
@@ -146,8 +149,8 @@ export function listModelCatalogForPermissions(
       m.tier === 'local_free'
         ? true
         : requiresCarbon
-          ? Boolean(cfg.carbonApiKey || cfg.serverGeminiApiKey)
-          : Boolean(cfg.serverGeminiApiKey);
+          ? Boolean(cfg.carbonApiKey || cfg.serverGeminiApiKey || hasFirebaseServerLogic)
+          : Boolean(cfg.serverGeminiApiKey || hasFirebaseServerLogic);
 
     return {
       id: m.id,
@@ -157,7 +160,8 @@ export function listModelCatalogForPermissions(
       creditsPer1kOutput: m.credits_per_1k_output,
       minCharge: m.min_charge,
       requiresCarbonPermission: requiresCarbon,
-      unlockedForUser,
+      enabled: isEnabled,
+      unlockedForUser: isEnabled && rolePermitted,
       serverSponsoredAvailable,
     };
   });

@@ -155,7 +155,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           {dict.menuBar.ledgerSummary(metrics.cloudCompiles, metrics.onDeviceRuns, usdFormatted)}
         </div>
 
-        <CreditWalletPopover session={session} theme={theme} onWalletSync={onWalletSync} />
+        {!isGuest && (
+          <CreditWalletPopover session={session} theme={theme} onWalletSync={onWalletSync} />
+        )}
 
         <OsToolsPopover toolRegistry={toolRegistry} isLight={isLight} />
 

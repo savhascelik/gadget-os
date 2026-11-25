@@ -3,8 +3,10 @@ import { Hono } from 'hono';
 import type { BackendEnv } from '../config/env.js';
 import type { AppDatabase } from '../db/database.js';
 import type { AuthVariables } from '../middleware/auth.js';
+import { createRateLimitMiddleware, extractClientIp } from '../middleware/rateLimit.js';
 import {
   callCarbonOpenAiCompatible,
+  callFirebaseAiLogicGenerateContent,
   callServerGeminiGenerateContent,
   type UpstreamAiResult,
 } from '../services/aiUpstreamClients.js';
@@ -16,6 +18,7 @@ import {
   listModelCatalogForPermissions,
   spendCredits,
 } from '../services/creditService.js';
+import { checkUserCreditVelocity } from '../services/fraudService.js';
 import { getRolePermissions } from '../services/rbacService.js';
 
 type CloudTaskType = 'compile_gadget' | 'master_task' | 'code_mode' | 'generate_svg_icon';
@@ -41,7 +44,7 @@ export function createAiProxyRoutes(
     return c.json({ models });
   });
 
-  router.post('/cloud', async (c) => {
+  router.post('/cloud', createRateLimitMiddleware(db, 'ai-cloud'), async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Authentication required.' }, 401);
 
@@ -82,6 +85,16 @@ export function createAiProxyRoutes(
       return c.json({ error: `Unsupported cloud model "${requestedModelId}".` }, 400);
     }
 
+    if ((modelRow.enabled ?? 1) !== 1) {
+      return c.json(
+        {
+          error: `AI model "${modelRow.display_name}" is currently disabled by administrator.`,
+          code: 'MODEL_DISABLED',
+        },
+        403
+      );
+    }
+
     const isCarbon =
       modelRow.id === 'carbon-architect' || modelRow.requires_carbon_permission === 1;
     if (isCarbon && !permissions.can_use_carbon_models) {
@@ -91,6 +104,23 @@ export function createAiProxyRoutes(
           code: 'CARBON_PERMISSION_REQUIRED',
         },
         403
+      );
+    }
+
+    const clientIp = extractClientIp(c);
+    const velocity = checkUserCreditVelocity(db.sqlite, {
+      userId: user.id,
+      clientIp,
+      permissions,
+      minCharge: modelRow.min_charge,
+    });
+    if (!velocity.allowed) {
+      return c.json(
+        {
+          error: 'Credit spending velocity limit reached for your role.',
+          code: 'CREDIT_LIMIT_EXCEEDED',
+        },
+        429
       );
     }
 
@@ -107,7 +137,12 @@ export function createAiProxyRoutes(
       );
     }
 
-    let upstream: { ok: true; data: UpstreamAiResult } | { ok: false; status: number };
+    const hasFirebaseServer = Boolean(cfg.firebaseApiKey && cfg.firebaseProjectId);
+    let upstream: { ok: true; data: UpstreamAiResult } | { ok: false; status: number } = {
+      ok: false,
+      status: 503,
+    };
+
     if (isCarbon && cfg.carbonApiKey) {
       upstream = await callCarbonOpenAiCompatible(
         fetchImpl,
@@ -116,16 +151,36 @@ export function createAiProxyRoutes(
         prompt,
         body.responseJsonSchema
       );
-    } else if (cfg.serverGeminiApiKey) {
-      const targetModel = isCarbon ? cfg.carbonModelId : modelRow.id;
-      upstream = await callServerGeminiGenerateContent(
-        fetchImpl,
-        cfg.serverGeminiApiKey,
-        targetModel,
-        body.systemInstruction,
-        prompt,
-        body.responseJsonSchema
+    } else if (cfg.serverGeminiApiKey || hasFirebaseServer) {
+      const primaryTarget = isCarbon ? cfg.carbonModelId : modelRow.id;
+      const candidates = Array.from(
+        new Set([primaryTarget, 'gemini-3.5-flash', cfg.fallbackModel].filter(Boolean))
       );
+
+      for (const candidateModel of candidates) {
+        upstream = cfg.serverGeminiApiKey
+          ? await callServerGeminiGenerateContent(
+              fetchImpl,
+              cfg.serverGeminiApiKey,
+              candidateModel,
+              body.systemInstruction,
+              prompt,
+              body.responseJsonSchema
+            )
+          : await callFirebaseAiLogicGenerateContent(
+              fetchImpl,
+              cfg,
+              candidateModel,
+              body.systemInstruction,
+              prompt,
+              body.responseJsonSchema
+            );
+
+        if (upstream.ok) break;
+        if (upstream.status !== 429 && upstream.status !== 500 && upstream.status !== 503) {
+          break;
+        }
+      }
     } else {
       return c.json(
         {

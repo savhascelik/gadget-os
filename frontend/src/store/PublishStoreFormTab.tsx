@@ -247,7 +247,7 @@ export const PublishStoreFormTab: React.FC<PublishStoreFormTabProps> = ({
         }`}
       >
         {publishing ? <Loader2 size={14} className="animate-spin" /> : <Store size={14} strokeWidth={1.5} />}
-        <span>{isGuest ? 'Create Free Account (+250 cr) to Publish' : 'Publish to Gadget Store'}</span>
+        <span>{isGuest ? 'Create Free Account (+50 cr) to Publish' : 'Publish to Gadget Store'}</span>
       </button>
     </form>
   );

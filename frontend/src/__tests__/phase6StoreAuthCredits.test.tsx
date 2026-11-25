@@ -52,7 +52,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     localStorage.clear();
   });
 
-  it('auto-redeems /?judge=<CODE>, strips ?judge from URL, grants 10,000 bonus credits, and unlocks Carbon Ultra Architect', async () => {
+  it('auto-redeems /?judge=<CODE>, strips ?judge from URL, grants 1,000 bonus credits, and unlocks Carbon Ultra Architect', async () => {
     const testEnv = parseFrontendEnv({ VITE_APP_NAME: 'JudgeVipOS' });
     const meshBus = new OsMeshBus('test_p6_judge');
     const registry = new ToolRegistry();
@@ -77,8 +77,8 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     });
 
     const banner = await screen.findByTestId('judge-activated-banner');
-    expect(banner).toHaveTextContent(/10,000 Bonus Credits & Carbon Ultra Architect Unlocked/i);
-    expect(screen.getByTestId('menubar-credits-pill')).toHaveTextContent(/10,000.*VIP/i);
+    expect(banner).toHaveTextContent(/1,000 Bonus Credits & Carbon Ultra Architect Unlocked/i);
+    expect(screen.getByTestId('menubar-credits-pill')).toHaveTextContent(/1,000.*VIP/i);
 
     fireEvent.click(screen.getByTestId('menubar-settings-btn'));
     const settingsDialog = await screen.findByRole('dialog', {
@@ -96,7 +96,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     meshBus.close();
   });
 
-  it('navigates to full-page /auth, supports Create Account / Sign In, returns to Build Studio, and tops up Dual-Bucket Wallet', async () => {
+  it('navigates to full-page /auth, supports Create Account / Sign In, returns to Build Studio with 50.0 cr, and renders read-only Dual-Bucket Wallet', async () => {
     const testEnv = parseFrontendEnv({ VITE_APP_NAME: 'AuthWalletOS' });
     const meshBus = new OsMeshBus('test_p7_auth');
     const registry = new ToolRegistry();
@@ -112,6 +112,9 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
       );
     });
 
+    // Unauthenticated guest never sees the credits pill
+    expect(screen.queryByTestId('menubar-credits-pill')).not.toBeInTheDocument();
+
     // Clicking Sign In in MenuBar navigates to full-page /auth
     fireEvent.click(screen.getByTestId('menubar-auth-btn'));
     const authPage = await screen.findByTestId('auth-page');
@@ -125,7 +128,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     // Switch to Create Account tab on full-page AuthPage
     fireEvent.click(within(authPage).getByRole('tab', { name: /Create Account/i }));
     expect(
-      within(authPage).getByText(/Includes 250 Free Bonus Credits on signup/i)
+      within(authPage).getByText(/Includes 50 Starter Bonus Credits on signup/i)
     ).toBeInTheDocument();
 
     fireEvent.change(within(authPage).getByLabelText('Username'), {
@@ -143,34 +146,24 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
 
     await act(async () => {
       fireEvent.click(
-        within(authPage).getByRole('button', { name: /Create Account & Claim 250 Credits/i })
+        within(authPage).getByRole('button', { name: /Create Account & Claim 50 Credits/i })
       );
     });
 
-    // Returns to Build Studio / with @aria_builder and 250.0 cr
+    // Returns to Build Studio / with @aria_builder and 50.0 cr
     await waitFor(() => {
       expect(screen.getByTestId('desktop-workspace')).toBeInTheDocument();
       expect(screen.getByTestId('menubar-auth-btn')).toHaveTextContent('@aria_builder');
-      expect(screen.getByTestId('menubar-credits-pill')).toHaveTextContent('250.0 cr');
+      expect(screen.getByTestId('menubar-credits-pill')).toHaveTextContent('50.0 cr');
     });
 
     fireEvent.click(screen.getByTestId('menubar-credits-pill'));
     const walletDialog = await screen.findByTestId('credit-wallet-popover');
-    expect(within(walletDialog).getByTestId('wallet-bonus-credits')).toHaveTextContent('250.0 cr');
+    expect(within(walletDialog).getByTestId('wallet-bonus-credits')).toHaveTextContent('50.0 cr');
     expect(within(walletDialog).getByTestId('wallet-purchased-credits')).toHaveTextContent(
       '0.0 cr'
     );
-
-    await act(async () => {
-      fireEvent.click(within(walletDialog).getByTestId('wallet-topup-demo-btn'));
-    });
-
-    await waitFor(() => {
-      expect(within(walletDialog).getByTestId('wallet-purchased-credits')).toHaveTextContent(
-        '100.0 cr'
-      );
-      expect(screen.getByTestId('menubar-credits-pill')).toHaveTextContent('350.0 cr');
-    });
+    expect(within(walletDialog).queryByTestId('wallet-topup-demo-btn')).not.toBeInTheDocument();
 
     meshBus.close();
   });
@@ -344,7 +337,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     });
     await act(async () => {
       fireEvent.click(
-        within(authPage).getByRole('button', { name: /Create Account & Claim 250 Credits/i })
+        within(authPage).getByRole('button', { name: /Create Account & Claim 50 Credits/i })
       );
     });
 
