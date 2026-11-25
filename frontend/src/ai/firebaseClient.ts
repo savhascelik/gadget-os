@@ -49,8 +49,16 @@ export function getOrCreateLocalAppCheckDebugToken(explicitToken?: string): stri
   }
 }
 
+export const OPEN_NANO_GUIDE_EVENT = 'gadgetos:open-nano-guide';
+
+export function dispatchOpenNanoFlagsGuide(): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(OPEN_NANO_GUIDE_EVENT));
+  }
+}
+
 export class CloudCredentialsRequiredError extends Error {
-  public readonly code = 'CLOUD_CREDENTIALS_REQUIRED';
+  public readonly code: string = 'CLOUD_CREDENTIALS_REQUIRED';
 
   constructor(message?: string) {
     super(
@@ -58,6 +66,18 @@ export class CloudCredentialsRequiredError extends Error {
         'Cloud Master requires an authenticated Backend Cloud AI session (/api/v1/ai/cloud).'
     );
     this.name = 'CloudCredentialsRequiredError';
+  }
+}
+
+export class LocalNanoSetupRequiredError extends CloudCredentialsRequiredError {
+  public override readonly code = 'LOCAL_NANO_SETUP_REQUIRED';
+
+  constructor(message?: string) {
+    super(
+      message ??
+        'Local Gemini Nano is not enabled in this browser. Enable the 3 Chrome Prompt API flags for $0.00 local execution, or sign in (or open your Judge VIP link) to run via the Hybrid Cloud Safety Net.'
+    );
+    this.name = 'LocalNanoSetupRequiredError';
   }
 }
 
@@ -138,14 +158,21 @@ export function ensureFirebaseAI(cfg: FrontendEnv = getEffectiveEnv()): {
     cachedCredentialsSignature = signature;
   }
 
-  if (!cachedAppCheck && typeof window !== 'undefined' && cfg.firebase.recaptchaSiteKey) {
-    try {
-      cachedAppCheck = initializeAppCheck(cachedApp, {
-        provider: new ReCaptchaEnterpriseProvider(cfg.firebase.recaptchaSiteKey),
-        isTokenAutoRefreshEnabled: true,
-      });
-    } catch {
-      // AppCheck already initialized on this FirebaseApp instance
+  if (!cachedAppCheck && typeof window !== 'undefined') {
+    const host = window.location?.hostname ?? '';
+    if (cfg.firebase.appCheckDebug && (host === 'localhost' || host === '127.0.0.1')) {
+      (globalThis as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN =
+        getOrCreateLocalAppCheckDebugToken(cfg.firebase.appCheckDebugToken);
+    }
+    if (cfg.firebase.recaptchaSiteKey) {
+      try {
+        cachedAppCheck = initializeAppCheck(cachedApp, {
+          provider: new ReCaptchaEnterpriseProvider(cfg.firebase.recaptchaSiteKey),
+          isTokenAutoRefreshEnabled: true,
+        });
+      } catch {
+        // AppCheck already initialized on this FirebaseApp instance
+      }
     }
   }
 

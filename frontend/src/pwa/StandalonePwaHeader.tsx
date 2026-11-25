@@ -1,19 +1,6 @@
 import React from 'react';
-import {
-  Check,
-  Cpu,
-  Download,
-  Inbox,
-  Layers,
-  Moon,
-  PlusSquare,
-  Radio,
-  Share,
-  Smartphone,
-  Sun,
-  WifiOff,
-  X,
-} from 'lucide-react';
+import { Check, Cpu, Download, Inbox, Layers, Moon, PlusSquare, Radio, Share, Smartphone, Sun, WifiOff, X } from 'lucide-react';
+import { dispatchOpenNanoFlagsGuide } from '../ai/firebaseClient';
 import type { DesktopGadgetRecord } from '../api/backendClient';
 import type { OsThemeMode } from '../config/env';
 import { useNetworkOnlineStatus } from '../config/useNetworkOnlineStatus';
@@ -105,21 +92,23 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
             </span>
           )}
 
-          <span
+          <button
+            type="button"
             data-testid="pwa-hybrid-status-pill"
+            onClick={localNanoReady ? undefined : dispatchOpenNanoFlagsGuide}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] ${
               localNanoReady
                 ? isLight
                   ? 'border-emerald-600/30 bg-emerald-600/10 text-[#059669]'
                   : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
                 : isLight
-                  ? 'border-sky-600/30 bg-sky-500/10 text-sky-700'
-                  : 'border-sky-400/35 bg-sky-400/15 text-sky-200'
+                  ? 'cursor-pointer border-amber-600/35 bg-amber-50 text-[#92400E] hover:bg-amber-100'
+                  : 'cursor-pointer border-amber-500/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
             }`}
           >
             <Cpu size={11} strokeWidth={1.5} />
             <span>{hybridBadgeLabel}</span>
-          </span>
+          </button>
 
           {onToggleInbox && (
             <button

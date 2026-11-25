@@ -312,4 +312,67 @@ describe('Phase 13 — Permission-Driven RBAC, Idempotent Invite Sessions, Nginx
       ).toBe(false);
     }
   });
+
+  it('supports multimodal inlineImage and nano_fallback telemetry on POST /api/v1/ai/cloud', async () => {
+    let capturedUpstreamBody: Record<string, unknown> | null = null;
+    const mockFetch = async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.body) {
+        capturedUpstreamBody = JSON.parse(String(init.body));
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"merchant":"Cafe","total":18.5}' }] } }],
+          usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 30 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const mmInstance = createApp(
+      {
+        sqliteDbPath: ':memory:',
+        jwtSecret: 'mm-fallback-secret',
+        judgeInviteCode: 'MM-JUDGE-VIP',
+        serverGeminiApiKey: 'mock-gemini-server-key',
+      },
+      undefined,
+      { fetchImpl: mockFetch as unknown as typeof fetch }
+    );
+
+    try {
+      const judge = await (
+        await mmInstance.app.request('/api/v1/auth/judge-invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: 'MM-JUDGE-VIP' }),
+        })
+      ).json();
+
+      const res = await mmInstance.app.request('/api/v1/ai/cloud', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${judge.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          taskType: 'nano_fallback',
+          modelId: 'gemini-3.5-flash-lite',
+          prompt: 'Extract receipt total',
+          inlineImage: {
+            mimeType: 'image/png',
+            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          },
+        }),
+      });
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.text).toBe('{"merchant":"Cafe","total":18.5}');
+
+      const contents = (capturedUpstreamBody as { contents: Array<{ parts: unknown[] }> }).contents;
+      expect(contents[0].parts).toHaveLength(2);
+      expect(mmInstance.db.getCommunityMetrics().cloudFallbacks).toBe(1);
+    } finally {
+      mmInstance.db.close();
+    }
+  });
 });

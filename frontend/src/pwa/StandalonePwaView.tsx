@@ -9,6 +9,10 @@ import {
   type DesktopGadgetRecord,
 } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
+import {
+  NanoFlagsGuideModal,
+  useGlobalNanoGuideListener,
+} from '../desktop/menubar/NanoFlagsGuideModal';
 import { useGadgetInbox } from '../desktop/hooks/useGadgetInbox';
 import { WindowInboxDrawer } from '../desktop/window/WindowInboxDrawer';
 import { DEFAULT_GADGETS, findDefaultGadgetBySlugOrId } from '../gadgets';
@@ -76,6 +80,8 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
   const [record, setRecord] = useState<DesktopGadgetRecord | null>(initialRecord);
   const [loading, setLoading] = useState<boolean>(!initialRecord);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [nanoGuideOpen, setNanoGuideOpen] = useState(false);
+  useGlobalNanoGuideListener(() => setNanoGuideOpen(true));
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
   const [latestOutput, setLatestOutput] = useState<ProducedGadgetOutput | null>(null);
   const [localNanoReady, setLocalNanoReady] = useState<boolean>(() =>
@@ -275,6 +281,11 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
           masterExecutor={masterExecutor}
         />
       </main>
+      <NanoFlagsGuideModal
+        open={nanoGuideOpen}
+        onClose={() => setNanoGuideOpen(false)}
+        theme={theme}
+      />
     </div>
   );
 };

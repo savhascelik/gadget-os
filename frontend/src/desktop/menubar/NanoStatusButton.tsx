@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Cpu, Loader2, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import { dispatchOpenNanoFlagsGuide } from '../../ai/firebaseClient';
 import { globalNanoScheduler } from '../../ai/localNanoQueue';
 import type { UiDictionary } from '../../i18n/en';
 import type { NanoStatusKind } from '../MenuBar';
@@ -17,11 +18,9 @@ export interface NanoStatusButtonProps {
 export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
   nanoStatus,
   warmupPercent,
-  firebaseReady,
   isLight,
   dict,
   onTriggerWarmup,
-  onOpenSettings,
 }) => {
   const [queuedCount, setQueuedCount] = useState(() => globalNanoScheduler.getSnapshot().queuedCount);
 
@@ -100,60 +99,30 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
     );
   }
 
-  if (nanoStatus === 'fallback' || firebaseReady) {
-    return (
-      <button
-        type="button"
-        onClick={onTriggerWarmup}
-        title={dict.menuBar.warmupAction}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition ${
-          isLight
-            ? 'border-sky-600/30 bg-sky-600/10 text-sky-700 hover:bg-sky-600/15'
-            : 'border-sky-400/35 bg-sky-400/12 text-sky-200 hover:bg-sky-400/20'
-        }`}
-      >
-        <span className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-sky-600' : 'bg-sky-400'}`} />
-        <span>
-          {dict.menuBar.nanoFallback}
-          {queueSuffix}
-        </span>
-      </button>
-    );
-  }
-
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
-        onClick={onTriggerWarmup}
-        title={dict.menuBar.warmupAction}
+        data-testid="nano-enable-guide-btn"
+        onClick={dispatchOpenNanoFlagsGuide}
+        title="Local Gemini Nano is disabled in this browser. Click for 3-step chrome://flags setup ($0.00 local mode)."
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition ${
           isLight
-            ? 'border-slate-900/12 bg-slate-900/[0.04] text-[#475569] hover:bg-slate-900/[0.08]'
-            : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]'
+            ? 'border-amber-600/35 bg-amber-500/12 text-[#92400E] hover:bg-amber-500/20'
+            : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
         }`}
       >
-        <Cpu
-          size={11}
-          strokeWidth={1.5}
-          className={isLight ? 'text-[#059669]' : 'text-emerald-400'}
-        />
+        <AlertTriangle size={11} strokeWidth={1.6} className="shrink-0" />
         <span>
-          {dict.menuBar.nanoIdle}
-          {queueSuffix}
+          Local Nano Off · Hybrid Safety Net{queueSuffix}
         </span>
-      </button>
-      <button
-        type="button"
-        onClick={onOpenSettings}
-        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10.5px] transition ${
-          isLight
-            ? 'border-amber-600/35 bg-amber-500/12 text-[#D97706] hover:bg-amber-500/20'
-            : 'border-amber-500/30 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
-        }`}
-      >
-        <SlidersHorizontal size={10} strokeWidth={1.5} />
-        <span>AI Preferences</span>
+        <span
+          className={`ml-0.5 hidden rounded px-1.5 py-0.2 text-[10px] font-semibold md:inline ${
+            isLight ? 'bg-amber-600/15 text-[#78350F]' : 'bg-amber-400/20 text-amber-100'
+          }`}
+        >
+          Enable $0 Local
+        </span>
       </button>
     </div>
   );

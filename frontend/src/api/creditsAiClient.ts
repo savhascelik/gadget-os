@@ -23,11 +23,17 @@ export interface CreditsOverviewPayload {
 }
 
 export interface ServerCloudAiRequest {
-  taskType: 'compile_gadget' | 'master_task' | 'code_mode' | 'generate_svg_icon';
+  taskType:
+    | 'compile_gadget'
+    | 'master_task'
+    | 'code_mode'
+    | 'generate_svg_icon'
+    | 'nano_fallback';
   modelId?: string;
   systemInstruction?: string;
   prompt: string;
   responseJsonSchema?: Record<string, unknown>;
+  inlineImage?: { mimeType: string; data: string };
   gadgetId?: string;
 }
 

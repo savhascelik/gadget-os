@@ -7,6 +7,37 @@ export interface UpstreamAiResult {
   completionTokens: number;
 }
 
+export interface UpstreamInlineImage {
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  data: string;
+}
+
+const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_INLINE_BASE64_CHARS = 6_000_000;
+
+export function sanitizeUpstreamInlineImage(raw: unknown): UpstreamInlineImage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as { mimeType?: unknown; data?: unknown };
+  if (typeof obj.data !== 'string' || !obj.data.trim()) return undefined;
+
+  let mime = typeof obj.mimeType === 'string' ? obj.mimeType.trim().toLowerCase() : 'image/png';
+  let base64 = obj.data.trim();
+  const dataUriMatch = /^data:([^;]+);base64,(.+)$/is.exec(base64);
+  if (dataUriMatch) {
+    mime = dataUriMatch[1].trim().toLowerCase();
+    base64 = dataUriMatch[2].trim();
+  }
+  if (mime === 'image/jpg') mime = 'image/jpeg';
+  if (!SUPPORTED_IMAGE_MIMES.has(mime)) return undefined;
+
+  const cleaned = base64.replace(/\s+/g, '');
+  if (!cleaned || cleaned.length > MAX_INLINE_BASE64_CHARS) return undefined;
+  return {
+    mimeType: mime as UpstreamInlineImage['mimeType'],
+    data: cleaned,
+  };
+}
+
 interface CachedAppCheckToken {
   token: string;
   expiresAtMs: number;
@@ -60,19 +91,47 @@ async function resolveFirebaseAppCheckToken(
   return null;
 }
 
+function buildGeminiUserParts(
+  prompt: string,
+  inlineImage?: UpstreamInlineImage
+): Array<Record<string, unknown>> {
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (inlineImage) {
+    parts.push({
+      inlineData: {
+        mimeType: inlineImage.mimeType,
+        data: inlineImage.data,
+      },
+    });
+  }
+  return parts;
+}
+
 export async function callCarbonOpenAiCompatible(
   fetchImpl: typeof fetch,
   cfg: BackendEnv,
   systemInstruction: string | undefined,
   prompt: string,
-  responseJsonSchema: Record<string, unknown> | undefined
+  responseJsonSchema: Record<string, unknown> | undefined,
+  inlineImage?: UpstreamInlineImage
 ): Promise<{ ok: true; data: UpstreamAiResult } | { ok: false; status: number }> {
   const url = `${cfg.carbonApiBaseUrl.replace(/\/+$/, '')}/chat/completions`;
-  const messages: Array<{ role: string; content: string }> = [];
+  const messages: Array<{ role: string; content: unknown }> = [];
   if (systemInstruction?.trim()) {
     messages.push({ role: 'system', content: systemInstruction });
   }
-  messages.push({ role: 'user', content: prompt });
+  messages.push({
+    role: 'user',
+    content: inlineImage
+      ? [
+          { type: 'text', text: prompt },
+          {
+            type: 'image_url',
+            image_url: { url: `data:${inlineImage.mimeType};base64,${inlineImage.data}` },
+          },
+        ]
+      : prompt,
+  });
 
   const res = await fetchImpl(url, {
     method: 'POST',
@@ -103,12 +162,7 @@ export async function callCarbonOpenAiCompatible(
 
   return {
     ok: true,
-    data: {
-      text,
-      modelUsed: json.model || cfg.carbonModelId,
-      promptTokens,
-      completionTokens,
-    },
+    data: { text, modelUsed: json.model || cfg.carbonModelId, promptTokens, completionTokens },
   };
 }
 
@@ -118,7 +172,8 @@ export async function callServerGeminiGenerateContent(
   targetModel: string,
   systemInstruction: string | undefined,
   prompt: string,
-  responseJsonSchema: Record<string, unknown> | undefined
+  responseJsonSchema: Record<string, unknown> | undefined,
+  inlineImage?: UpstreamInlineImage
 ): Promise<{ ok: true; data: UpstreamAiResult } | { ok: false; status: number }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     targetModel
@@ -131,7 +186,7 @@ export async function callServerGeminiGenerateContent(
       ...(systemInstruction?.trim()
         ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
         : {}),
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: buildGeminiUserParts(prompt, inlineImage) }],
       ...(responseJsonSchema
         ? {
             generationConfig: {
@@ -149,18 +204,14 @@ export async function callServerGeminiGenerateContent(
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   };
 
-  const text =
-    json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   const promptTokens =
     json.usageMetadata?.promptTokenCount ??
     Math.max(1, Math.ceil(((systemInstruction?.length ?? 0) + prompt.length) / 4));
   const completionTokens =
     json.usageMetadata?.candidatesTokenCount ?? Math.max(1, Math.ceil(text.length / 4));
 
-  return {
-    ok: true,
-    data: { text, modelUsed: targetModel, promptTokens, completionTokens },
-  };
+  return { ok: true, data: { text, modelUsed: targetModel, promptTokens, completionTokens } };
 }
 
 export async function callFirebaseAiLogicGenerateContent(
@@ -169,7 +220,8 @@ export async function callFirebaseAiLogicGenerateContent(
   targetModel: string,
   systemInstruction: string | undefined,
   prompt: string,
-  responseJsonSchema: Record<string, unknown> | undefined
+  responseJsonSchema: Record<string, unknown> | undefined,
+  inlineImage?: UpstreamInlineImage
 ): Promise<{ ok: true; data: UpstreamAiResult } | { ok: false; status: number }> {
   const appCheckToken = await resolveFirebaseAppCheckToken(fetchImpl, cfg);
   const url = `https://firebasevertexai.googleapis.com/v1beta/projects/${encodeURIComponent(
@@ -197,7 +249,7 @@ export async function callFirebaseAiLogicGenerateContent(
       ...(systemInstruction?.trim()
         ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
         : {}),
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: buildGeminiUserParts(prompt, inlineImage) }],
       generationConfig,
     }),
   });
@@ -208,16 +260,12 @@ export async function callFirebaseAiLogicGenerateContent(
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   };
 
-  const text =
-    json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   const promptTokens =
     json.usageMetadata?.promptTokenCount ??
     Math.max(1, Math.ceil(((systemInstruction?.length ?? 0) + prompt.length) / 4));
   const completionTokens =
     json.usageMetadata?.candidatesTokenCount ?? Math.max(1, Math.ceil(text.length / 4));
 
-  return {
-    ok: true,
-    data: { text, modelUsed: targetModel, promptTokens, completionTokens },
-  };
+  return { ok: true, data: { text, modelUsed: targetModel, promptTokens, completionTokens } };
 }

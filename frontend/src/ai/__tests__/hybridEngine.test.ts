@@ -432,4 +432,120 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
       Object.keys(constraint.properties.unusedLegacyActivities.items?.properties ?? {})
     ).toHaveLength(4);
   });
+
+  it('cascades gracefully: Firebase 403 -> window.LanguageModel ($0) -> /api/v1/ai/cloud nano_fallback for VIPs, or opens Chrome Flags Guide for guests', async () => {
+    // 1. Firebase PREFER_ON_DEVICE throws 403 App Check error, but Chrome window.LanguageModel is enabled -> runs $0 local!
+    setModelProviderForTesting({
+      getModel() {
+        return {
+          generateContent: vi.fn().mockRejectedValue(new Error('[403] App Check token missing')),
+        } as unknown as GenerativeModel;
+      },
+    });
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi.fn().mockResolvedValue(
+          JSON.stringify({ risk: 'SAFE', explanation: 'Executed locally via Chrome Prompt API.' })
+        ),
+        destroy: vi.fn(),
+      }),
+    };
+
+    const localFallback = await runNanoTask<{ risk: string; explanation: string }>(
+      sampleNanoTask,
+      { text: 'Standard confidentiality clause.' },
+      { cfg: TEST_ENV }
+    );
+    expect(localFallback.source).toBe('on_device');
+    expect(localFallback.data.risk).toBe('SAFE');
+
+    // 2. Standard browser WITHOUT window.LanguageModel + authenticated Judge VIP session -> falls back to /api/v1/ai/cloud (gemini-3.5-flash-lite) with inlineImage!
+    resetFirebaseRuntimeCache();
+    delete (globalThis as Record<string, unknown>).LanguageModel;
+    localStorage.setItem('gadgetos:auth_token:v1', 'gos_test_judge_session_token');
+    localStorage.setItem(
+      'gadgetos:offline_user:v1',
+      JSON.stringify({
+        id: 'usr_judge_1',
+        username: null,
+        role: 'judge',
+        email: null,
+        displayName: 'Judge VIP #0001',
+        createdAt: new Date().toISOString(),
+      })
+    );
+
+    const origFetch = globalThis.fetch;
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          text: JSON.stringify({ risk: 'WATCH', explanation: 'Executed on transparent Hybrid Safety Net.' }),
+          modelUsed: 'gemini-3.5-flash-lite',
+          usage: {
+            promptTokens: 40,
+            completionTokens: 20,
+            creditsCharged: 0.5,
+            walletAfter: {
+              userId: 'usr_judge_1',
+              bonusCredits: 999.5,
+              purchasedCredits: 0,
+              totalBalance: 999.5,
+              totalEarnedBonus: 1000,
+              totalPurchased: 0,
+              totalSpent: 0.5,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    try {
+      const serverSafetyNet = await runNanoTask<{ risk: string; explanation: string }>(
+        sampleNanoTask,
+        {
+          text: 'Inspect receipt image.',
+          imageBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        },
+        { cfg: parseFrontendEnv({ VITE_APP_NAME: 'NoClientFirebaseApp' }) }
+      );
+
+      expect(serverSafetyNet.source).toBe('in_cloud_fallback');
+      expect(serverSafetyNet.data.risk).toBe('WATCH');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const sentBody = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
+      expect(sentBody.taskType).toBe('nano_fallback');
+      expect(sentBody.modelId).toBe('gemini-3.5-flash-lite');
+      expect(sentBody.inlineImage.mimeType).toBe('image/png');
+
+      // 3. Unauthenticated Guest in standard browser without Nano -> $0 server calls + dispatches gadgetos:open-nano-guide!
+      localStorage.removeItem('gadgetos:auth_token:v1');
+      localStorage.removeItem('gadgetos:offline_user:v1');
+      fetchSpy.mockClear();
+
+      let guideEventFired = false;
+      const listener = () => {
+        guideEventFired = true;
+      };
+      window.addEventListener('gadgetos:open-nano-guide', listener);
+      await expect(
+        runNanoTask(
+          sampleNanoTask,
+          { text: 'Guest attempt without Nano flags' },
+          { cfg: parseFrontendEnv({ VITE_APP_NAME: 'GuestNoNanoApp' }) }
+        )
+      ).rejects.toThrow(/Local Gemini Nano is not enabled/i);
+      window.removeEventListener('gadgetos:open-nano-guide', listener);
+
+      expect(guideEventFired).toBe(true);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = origFetch;
+      localStorage.removeItem('gadgetos:auth_token:v1');
+      localStorage.removeItem('gadgetos:offline_user:v1');
+    }
+  });
 });

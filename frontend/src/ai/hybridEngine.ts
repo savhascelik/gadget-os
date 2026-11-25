@@ -1,30 +1,19 @@
 import { InferenceMode, InferenceSource, ThinkingLevel, type Part } from 'firebase/ai';
-import { meterClientUsage } from '../api/creditsAiClient';
+import { callServerCloudAi, meterClientUsage } from '../api/creditsAiClient';
+import { ensureOfflineSession, getStoredSessionToken } from '../api/offlineVault';
+import { isAuthenticatedSession } from '../api/types';
 import { assertActiveGeminiModel, type FrontendEnv } from '../config/env';
 import { getEffectiveEnv } from '../config/runtimeKeys';
 import { executeHybridCloudGeneration } from './cloudBridge';
 import {
-  CloudCredentialsRequiredError,
+  dispatchOpenNanoFlagsGuide,
   isCustomModelProviderActive,
+  LocalNanoSetupRequiredError,
   resolveGenerativeModel,
 } from './firebaseClient';
-import type {
-  InferenceExecutionResult,
-  MasterTaskInput,
-  MasterTaskSpec,
-  NanoTaskInput,
-  NanoTaskSpec,
-} from './gadgetSpec';
-import {
-  globalNanoScheduler,
-  type LocalNanoScheduler,
-  type NanoQueuePriority,
-} from './localNanoQueue';
-import {
-  getBrowserLanguageModel,
-  normalizeInlineImageData,
-  stripJsonCodeFences,
-} from './localNanoRuntime';
+import type { InferenceExecutionResult, MasterTaskInput, MasterTaskSpec, NanoTaskInput, NanoTaskSpec } from './gadgetSpec';
+import { globalNanoScheduler, type LocalNanoScheduler, type NanoQueuePriority } from './localNanoQueue';
+import { getBrowserLanguageModel, normalizeInlineImageData, stripJsonCodeFences } from './localNanoRuntime';
 import { buildFirebaseResponseSchema, buildJsonSchemaConstraint } from './schemaBuilder';
 
 export * from './localNanoQueue';
@@ -46,10 +35,7 @@ export async function runMasterTask<T = Record<string, unknown>>(
     allowDelegation: false,
     maxFields: Math.max(cfg.maxNanoSchemaFields, task.fields.length, 12),
   });
-
-  const promptText = input.reason
-    ? `Escalation Context: ${input.reason}\n\nInput:\n${input.text}`
-    : input.text;
+  const promptText = input.reason ? `Escalation Context: ${input.reason}\n\nInput:\n${input.text}` : input.text;
 
   const startedAt = performance.now();
   const cloudRes = await executeHybridCloudGeneration({
@@ -66,18 +52,14 @@ export async function runMasterTask<T = Record<string, unknown>>(
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema,
-          thinkingConfig: {
-            thinkingLevel: modelId.includes('lite') ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-          },
+          thinkingConfig: { thinkingLevel: modelId.includes('lite') ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW },
         },
       },
     }),
   });
 
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
-  const parsed = JSON.parse(stripJsonCodeFences(cloudRes.text)) as T;
-
-  return { data: parsed, source: 'cloud_master', latencyMs };
+  return { data: JSON.parse(stripJsonCodeFences(cloudRes.text)) as T, source: 'cloud_master', latencyMs };
 }
 
 export async function runNanoTask<T = Record<string, unknown>>(
@@ -101,6 +83,10 @@ export async function runNanoTask<T = Record<string, unknown>>(
     throw new Error('runNanoTask requires non-empty text or imageBase64 input.');
   }
 
+  const normalizedImage = input.imageBase64
+    ? normalizeInlineImageData(input.imageBase64, input.mimeType)
+    : undefined;
+
   const allowDelegation = Boolean(task.escalationHint || options.masterEscalationTask);
   const firebaseSchema = buildFirebaseResponseSchema(task.fields, {
     allowDelegation,
@@ -117,16 +103,17 @@ export async function runNanoTask<T = Record<string, unknown>>(
 
   const parts: Part[] = [];
   if (boundedText) parts.push({ type: 'text', text: boundedText });
-  if (input.imageBase64) {
-    parts.push({ type: 'inlineData', inlineData: normalizeInlineImageData(input.imageBase64, input.mimeType) });
+  if (normalizedImage) {
+    parts.push({ type: 'inlineData', inlineData: normalizedImage });
   }
 
   const startedAt = performance.now();
   const { rawJsonText, resolvedSource } = await scheduler.schedule(priority, async () => {
     let textOut = '';
     let sourceOut: 'on_device' | 'in_cloud_fallback' = 'on_device';
+    let executed = false;
 
-    if (input.imageBase64) {
+    if (normalizedImage) {
       const directLM = getBrowserLanguageModel();
       if (directLM && typeof directLM.availability === 'function') {
         try {
@@ -142,19 +129,19 @@ export async function runNanoTask<T = Record<string, unknown>>(
             warm.destroy?.();
           }
         } catch {
-          // Proceed to Firebase PREFER_ON_DEVICE safety net
+          // Proceed to hybrid cascade
         }
       }
     }
 
-    let usedFirebase = false;
+    // Priority 1: Firebase AI Logic PREFER_ON_DEVICE
     try {
       const model = resolveGenerativeModel(
         {
           mode: InferenceMode.PREFER_ON_DEVICE,
           onDeviceParams: {
             createOptions: {
-              expectedInputs: input.imageBase64
+              expectedInputs: normalizedImage
                 ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
                 : [{ type: 'text', languages: ['en'] }],
               expectedOutputs: [{ type: 'text', languages: ['en'] }],
@@ -181,34 +168,81 @@ export async function runNanoTask<T = Record<string, unknown>>(
         result.response.inferenceSource === InferenceSource.IN_CLOUD
           ? 'in_cloud_fallback'
           : 'on_device';
-      usedFirebase = true;
-    } catch (err) {
-      if (!(err instanceof CloudCredentialsRequiredError)) throw err;
+      executed = true;
+    } catch (firebaseErr) {
+      if (isCustomModelProviderActive() && !getBrowserLanguageModel()) {
+        throw firebaseErr;
+      }
     }
 
-    if (!usedFirebase) {
+    // Priority 2: Direct Chrome Built-in Gemini Nano (window.LanguageModel — $0.00 local)
+    if (!executed) {
       const directLM = getBrowserLanguageModel();
-      if (!directLM) throw new CloudCredentialsRequiredError();
-      const session = await directLM.create({
-        initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
-      });
-      try {
-        const userContent: Array<{ type: string; value: unknown }> = [];
-        if (boundedText) userContent.push({ type: 'text', value: boundedText });
-        if (input.imageBase64) {
-          const inlineData = normalizeInlineImageData(input.imageBase64, input.mimeType);
-          const blobRes = await fetch(`data:${inlineData.mimeType};base64,${inlineData.data}`);
-          const blob = await blobRes.blob();
-          const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
-          userContent.push({ type: 'image', value: bitmap });
+      if (directLM) {
+        try {
+          const avail =
+            typeof directLM.availability === 'function' ? await directLM.availability() : 'available';
+          if (avail !== 'unavailable' && avail !== 'no') {
+            const session = await directLM.create({
+              initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
+            });
+            try {
+              const userContent: Array<{ type: string; value: unknown }> = [];
+              if (boundedText) userContent.push({ type: 'text', value: boundedText });
+              if (normalizedImage) {
+                const blobRes = await fetch(`data:${normalizedImage.mimeType};base64,${normalizedImage.data}`);
+                const blob = await blobRes.blob();
+                const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
+                userContent.push({ type: 'image', value: bitmap });
+              }
+              textOut = await session.prompt([{ role: 'user', content: userContent }], {
+                responseConstraint: jsonConstraint,
+              });
+              sourceOut = 'on_device';
+              executed = true;
+            } finally {
+              session.destroy?.();
+            }
+          }
+        } catch {
+          // Local Prompt API unavailable in this browser; proceed to Priority 3
         }
-        textOut = await session.prompt([{ role: 'user', content: userContent }], {
-          responseConstraint: jsonConstraint,
-        });
-        sourceOut = 'on_device';
-      } finally {
-        session.destroy?.();
       }
+    }
+
+    // Priority 3: Transparent Authenticated Backend Hybrid Safety Net (/api/v1/ai/cloud -> fallbackModel)
+    if (!executed) {
+      const token = getStoredSessionToken();
+      const canUseServerSafetyNet =
+        !isCustomModelProviderActive() &&
+        Boolean(token && !token.startsWith('offline_')) &&
+        isAuthenticatedSession(ensureOfflineSession());
+
+      if (canUseServerSafetyNet) {
+        try {
+          const fallbackRes = await callServerCloudAi({
+            taskType: 'nano_fallback',
+            modelId: cfg.fallbackModel,
+            systemInstruction: systemPrompt,
+            prompt: boundedText || 'Analyze the attached image.',
+            responseJsonSchema: JSON.parse(JSON.stringify(firebaseSchema)) as Record<string, unknown>,
+            inlineImage: normalizedImage,
+          });
+          textOut = fallbackRes.text;
+          sourceOut = 'in_cloud_fallback';
+          executed = true;
+        } catch (cloudErr) {
+          const status = (cloudErr as { status?: number })?.status;
+          if (status !== 401 && status !== 403) {
+            throw cloudErr;
+          }
+        }
+      }
+    }
+
+    if (!executed) {
+      dispatchOpenNanoFlagsGuide();
+      throw new LocalNanoSetupRequiredError();
     }
 
     return { rawJsonText: textOut, resolvedSource: sourceOut };

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Layers,
   LogIn,
@@ -22,6 +22,10 @@ import { isFirebaseConfigured, type FrontendEnv, type OsThemeMode } from '../con
 import { useNetworkOnlineStatus } from '../config/useNetworkOnlineStatus';
 import type { UiDictionary } from '../i18n/en';
 import type { ToolRegistry } from '../runtime';
+import {
+  NanoFlagsGuideModal,
+  useGlobalNanoGuideListener,
+} from './menubar/NanoFlagsGuideModal';
 import { NanoStatusButton } from './menubar/NanoStatusButton';
 import { OsToolsPopover } from './menubar/OsToolsPopover';
 
@@ -62,6 +66,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
 }) => {
   const isLight = theme === 'light';
   const isOnline = useNetworkOnlineStatus();
+  const [nanoGuideOpen, setNanoGuideOpen] = useState(false);
+  useGlobalNanoGuideListener(() => setNanoGuideOpen(true));
   const usdFormatted = metrics.estimatedUsdSaved.toFixed(2);
   const firebaseReady = isFirebaseConfigured(cfg);
   const isGuest = !isAuthenticatedSession(session);
@@ -227,6 +233,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           <span className="hidden md:inline">Settings</span>
         </button>
       </div>
+      <NanoFlagsGuideModal
+        open={nanoGuideOpen}
+        onClose={() => setNanoGuideOpen(false)}
+        theme={theme}
+        isGuest={isGuest}
+        onOpenAuth={onOpenAuth}
+        onTriggerWarmup={onTriggerWarmup}
+      />
     </header>
   );
 };

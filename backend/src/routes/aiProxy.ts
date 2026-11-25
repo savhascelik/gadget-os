@@ -8,6 +8,7 @@ import {
   callCarbonOpenAiCompatible,
   callFirebaseAiLogicGenerateContent,
   callServerGeminiGenerateContent,
+  sanitizeUpstreamInlineImage,
   type UpstreamAiResult,
 } from '../services/aiUpstreamClients.js';
 import {
@@ -22,13 +23,19 @@ import { checkUserCreditVelocity } from '../services/fraudService.js';
 import { getRolePermissions } from '../services/rbacService.js';
 import { getSettingFloat, getSettingInt } from '../services/systemSettingsService.js';
 
-type CloudTaskType = 'compile_gadget' | 'master_task' | 'code_mode' | 'generate_svg_icon';
+type CloudTaskType =
+  | 'compile_gadget'
+  | 'master_task'
+  | 'code_mode'
+  | 'generate_svg_icon'
+  | 'nano_fallback';
 
 const ALLOWED_TASK_TYPES = new Set<CloudTaskType>([
   'compile_gadget',
   'master_task',
   'code_mode',
   'generate_svg_icon',
+  'nano_fallback',
 ]);
 
 export function createAiProxyRoutes(
@@ -55,6 +62,7 @@ export function createAiProxyRoutes(
       systemInstruction?: string;
       prompt?: string;
       responseJsonSchema?: Record<string, unknown>;
+      inlineImage?: { mimeType?: string; data?: string };
       gadgetId?: string;
     };
     try {
@@ -67,9 +75,11 @@ export function createAiProxyRoutes(
     if (!ALLOWED_TASK_TYPES.has(taskType)) {
       return c.json({ error: 'Unsupported taskType.' }, 400);
     }
-    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    const inlineImage = sanitizeUpstreamInlineImage(body.inlineImage);
+    const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    const prompt = rawPrompt || (inlineImage ? 'Analyze the attached image.' : '');
     if (!prompt) {
-      return c.json({ error: 'Non-empty prompt is required.' }, 400);
+      return c.json({ error: 'Non-empty prompt or inlineImage is required.' }, 400);
     }
 
     const permissions = getRolePermissions(db.sqlite, user.role);
@@ -88,22 +98,15 @@ export function createAiProxyRoutes(
 
     if ((modelRow.enabled ?? 1) !== 1) {
       return c.json(
-        {
-          error: `AI model "${modelRow.display_name}" is currently disabled by administrator.`,
-          code: 'MODEL_DISABLED',
-        },
+        { error: `AI model "${modelRow.display_name}" is currently disabled by administrator.`, code: 'MODEL_DISABLED' },
         403
       );
     }
 
-    const isCarbon =
-      modelRow.id === 'carbon-architect' || modelRow.requires_carbon_permission === 1;
+    const isCarbon = modelRow.id === 'carbon-architect' || modelRow.requires_carbon_permission === 1;
     if (isCarbon && !permissions.can_use_carbon_models) {
       return c.json(
-        {
-          error: 'Carbon Ultra Architect requires Pro or Judge VIP access.',
-          code: 'CARBON_PERMISSION_REQUIRED',
-        },
+        { error: 'Carbon Ultra Architect requires Pro or Judge VIP access.', code: 'CARBON_PERMISSION_REQUIRED' },
         403
       );
     }
@@ -112,8 +115,7 @@ export function createAiProxyRoutes(
     const globalUsage = db.sqlite
       .prepare(
         `SELECT COUNT(*) AS calls, COALESCE(SUM(credits_charged), 0) AS spent
-         FROM ai_usage_logs
-         WHERE source = 'server_cloud' AND created_at >= ?`
+         FROM ai_usage_logs WHERE source = 'server_cloud' AND created_at >= ?`
       )
       .get(since24h) as { calls: number; spent: number };
     const maxDailyCalls = getSettingInt(db.sqlite, 'max_daily_server_ai_calls', 300, 1);
@@ -123,10 +125,7 @@ export function createAiProxyRoutes(
       Number(globalUsage.spent || 0) + modelRow.min_charge > maxDailyCredits + 1e-9
     ) {
       return c.json(
-        {
-          error: 'Daily global server AI budget reached. Local Gemini Nano ($0.00) remains active.',
-          code: 'GLOBAL_DAILY_BUDGET_REACHED',
-        },
+        { error: 'Daily global server AI budget reached. Local Gemini Nano ($0.00) remains active.', code: 'GLOBAL_DAILY_BUDGET_REACHED' },
         429
       );
     }
@@ -140,10 +139,7 @@ export function createAiProxyRoutes(
     });
     if (!velocity.allowed) {
       return c.json(
-        {
-          error: 'Credit spending velocity limit reached for your role.',
-          code: 'CREDIT_LIMIT_EXCEEDED',
-        },
+        { error: 'Credit spending velocity limit reached for your role.', code: 'CREDIT_LIMIT_EXCEEDED' },
         429
       );
     }
@@ -151,12 +147,7 @@ export function createAiProxyRoutes(
     const wallet = ensureWallet(db.sqlite, user.id, permissions.initial_bonus_credits);
     if (wallet.totalBalance + 1e-9 < modelRow.min_charge) {
       return c.json(
-        {
-          error: 'Insufficient credits for cloud AI request.',
-          code: 'INSUFFICIENT_CREDITS',
-          required: modelRow.min_charge,
-          available: wallet.totalBalance,
-        },
+        { error: 'Insufficient credits for cloud AI request.', code: 'INSUFFICIENT_CREDITS', required: modelRow.min_charge, available: wallet.totalBalance },
         402
       );
     }
@@ -173,7 +164,8 @@ export function createAiProxyRoutes(
         cfg,
         body.systemInstruction,
         prompt,
-        body.responseJsonSchema
+        body.responseJsonSchema,
+        inlineImage
       );
     } else if (cfg.serverGeminiApiKey || hasFirebaseServer) {
       const primaryTarget = isCarbon ? cfg.carbonModelId : modelRow.id;
@@ -189,7 +181,8 @@ export function createAiProxyRoutes(
               candidateModel,
               body.systemInstruction,
               prompt,
-              body.responseJsonSchema
+              body.responseJsonSchema,
+              inlineImage
             )
           : await callFirebaseAiLogicGenerateContent(
               fetchImpl,
@@ -197,7 +190,8 @@ export function createAiProxyRoutes(
               candidateModel,
               body.systemInstruction,
               prompt,
-              body.responseJsonSchema
+              body.responseJsonSchema,
+              inlineImage
             );
 
         if (upstream.ok) break;
@@ -258,7 +252,12 @@ export function createAiProxyRoutes(
           now
         );
 
-      const telemetryType = taskType === 'compile_gadget' ? 'cloud_compile' : 'master_escalation';
+      const telemetryType =
+        taskType === 'compile_gadget'
+          ? 'cloud_compile'
+          : taskType === 'nano_fallback'
+            ? 'cloud_fallback'
+            : 'master_escalation';
       db.sqlite
         .prepare(
           `INSERT INTO telemetry_events (

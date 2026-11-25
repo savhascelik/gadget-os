@@ -14,13 +14,16 @@ export type CloudBridgeTaskType =
   | 'compile_gadget'
   | 'master_task'
   | 'code_mode'
-  | 'generate_svg_icon';
+  | 'generate_svg_icon'
+  | 'nano_fallback';
 
 export interface HybridCloudGenerationRequest {
   taskType: CloudBridgeTaskType;
   prompt: string;
+  modelIdOverride?: string;
   systemInstruction?: string;
   responseJsonSchema?: Record<string, unknown>;
+  inlineImage?: { mimeType: string; data: string };
   gadgetId?: string;
   cfg?: FrontendEnv;
   buildFirebaseParams: (modelId: string) => ModelParams | HybridParams;
@@ -119,10 +122,11 @@ export async function executeHybridCloudGeneration(
   try {
     const serverRes = await callServerCloudAi({
       taskType: req.taskType,
-      modelId: cfg.architectModel,
+      modelId: req.modelIdOverride ?? cfg.architectModel,
       systemInstruction: req.systemInstruction,
       prompt: req.prompt,
       responseJsonSchema: req.responseJsonSchema,
+      inlineImage: req.inlineImage,
       gadgetId: req.gadgetId,
     });
     return {

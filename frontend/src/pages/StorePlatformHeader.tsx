@@ -14,6 +14,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { dispatchOpenNanoFlagsGuide } from '../ai/firebaseClient';
 import { logoutAccount } from '../api/authMeClient';
 import {
   hasCarbonAccess,
@@ -25,6 +26,10 @@ import { CreditWalletPopover } from '../auth/CreditWalletPopover';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import { useNetworkOnlineStatus } from '../config/useNetworkOnlineStatus';
 import type { NanoStatusKind } from '../desktop/MenuBar';
+import {
+  NanoFlagsGuideModal,
+  useGlobalNanoGuideListener,
+} from '../desktop/menubar/NanoFlagsGuideModal';
 import type { UiDictionary } from '../i18n/en';
 
 export type PlatformHeaderSection = 'store' | 'studio' | 'publish' | 'auth';
@@ -65,6 +70,8 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
   const isLight = theme === 'light';
   const isOnline = useNetworkOnlineStatus();
   const [signingOut, setSigningOut] = useState(false);
+  const [nanoGuideOpen, setNanoGuideOpen] = useState(false);
+  useGlobalNanoGuideListener(() => setNanoGuideOpen(true));
   const isGuest = !isAuthenticatedSession(session);
   const isVip = hasCarbonAccess(session);
   const isLocalReady = nanoStatus === 'ready' || nanoStatus === 'downloadable';
@@ -209,21 +216,28 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
             </span>
           )}
 
-          <span
+          <button
+            type="button"
             data-testid="platform-nano-badge"
+            onClick={isLocalReady ? undefined : dispatchOpenNanoFlagsGuide}
+            title={
+              isLocalReady
+                ? 'Chrome Built-in Gemini Nano Ready ($0.00)'
+                : 'Local Gemini Nano is disabled. Click for 3-step chrome://flags setup ($0.00 local mode).'
+            }
             className={`hidden items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] lg:inline-flex ${
               isLocalReady
                 ? isLight
                   ? 'border-emerald-600/30 bg-emerald-50 text-[#065F46]'
                   : 'border-emerald-500/30 bg-emerald-500/12 text-emerald-300'
                 : isLight
-                  ? 'border-sky-600/30 bg-sky-50 text-sky-800'
-                  : 'border-sky-400/30 bg-sky-400/10 text-sky-200'
+                  ? 'cursor-pointer border-amber-600/35 bg-amber-50 text-[#92400E] hover:bg-amber-100'
+                  : 'cursor-pointer border-amber-500/35 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
             }`}
           >
             <Cpu size={12} strokeWidth={1.5} />
-            <span>{isLocalReady ? 'On-Device $0.00' : 'Hybrid Safety Net'}</span>
-          </span>
+            <span>{isLocalReady ? 'On-Device $0.00' : 'Local Nano Off · Enable $0 Local'}</span>
+          </button>
 
           {!isGuest && (
             <CreditWalletPopover session={session} theme={theme} onWalletSync={onWalletSync} />
@@ -271,6 +285,13 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
           )}
         </div>
       </div>
+      <NanoFlagsGuideModal
+        open={nanoGuideOpen}
+        onClose={() => setNanoGuideOpen(false)}
+        theme={theme}
+        isGuest={isGuest}
+        onOpenAuth={() => onNavigateAuth('signup')}
+      />
     </header>
   );
 };
