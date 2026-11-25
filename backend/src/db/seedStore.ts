@@ -70,4 +70,17 @@ export function seedStoreCatalog(sqlite: DatabaseSync): void {
       now
     );
   }
+
+  sqlite
+    .prepare(
+      `UPDATE gadgets
+       SET installs_count = (
+         SELECT COUNT(*)
+         FROM gadgets AS clones
+         WHERE clones.forked_from_slug = gadgets.store_slug
+           AND clones.owner_id != 'system_curator'
+       )
+       WHERE owner_id = 'system_curator' AND visibility = 'public_store'`
+    )
+    .run();
 }

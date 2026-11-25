@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cpu, Images, Play, Shield } from 'lucide-react';
+import { Cpu, Images, Play } from 'lucide-react';
 import { resolveMediaPreviewUrl } from '../../api/storeMediaClient';
 import type { StoreListingDetail } from '../../api/types';
 import type { OsThemeMode } from '../../config/env';
@@ -108,8 +108,8 @@ export const StoreProductMediaStage: React.FC<StoreProductMediaStageProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-          {activity.state === 'completed' ? (
+        {activity.state === 'completed' && (
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums ${
                 isLight
@@ -123,30 +123,8 @@ export const StoreProductMediaStage: React.FC<StoreProductMediaStageProps> = ({
                 {activity.latencyMs}ms
               </span>
             </span>
-          ) : (
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 ${
-                isLight
-                  ? 'border-emerald-600/30 bg-emerald-50 text-[#065F46]'
-                  : 'border-emerald-500/30 bg-emerald-500/12 text-emerald-300'
-              }`}
-            >
-              <Cpu size={11} strokeWidth={1.5} />
-              <span>0.00 cr · Zero Login Required</span>
-            </span>
-          )}
-
-          <span
-            className={`hidden items-center gap-1 rounded-full border px-2.5 py-0.5 sm:inline-flex ${
-              isLight
-                ? 'border-slate-900/10 bg-white text-[#475569]'
-                : 'border-white/10 bg-[#0B0D11] text-zinc-400'
-            }`}
-          >
-            <Shield size={11} strokeWidth={1.5} />
-            <span>CSP connect-src &apos;none&apos;</span>
-          </span>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Stage Body */}

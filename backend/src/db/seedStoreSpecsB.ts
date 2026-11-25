@@ -7,7 +7,7 @@ export const STORE_SPECS_B: SeededStoreListingSpec[] = [
     category: 'legal_docs',
     storeDescription:
       'Keep confidential contract drafts on-device: Gemini Nano flags non-compete, IP assignment, and indemnity traps locally before optional Cloud redline escalation.',
-    installsCount: 412,
+    installsCount: 0,
     spec: {
       id: 'gad_store_nda_triage',
       slug: 'nda-risk-triage',
@@ -94,7 +94,7 @@ export const STORE_SPECS_B: SeededStoreListingSpec[] = [
     category: 'productivity',
     storeDescription:
       'Rewrite sensitive stakeholder updates and Slack drafts privately in your browser into Direct, Diplomatic, and Executive variants with zero cloud leakage.',
-    installsCount: 476,
+    installsCount: 0,
     spec: {
       id: 'gad_store_exec_tone',
       slug: 'executive-tone-studio',
@@ -168,7 +168,7 @@ export const STORE_SPECS_B: SeededStoreListingSpec[] = [
     category: 'devtools',
     storeDescription:
       'Deterministically scrub bearer tokens, emails, and IPv4 addresses in client JS, then summarize incident root causes locally with Gemini Nano.',
-    installsCount: 364,
+    installsCount: 0,
     spec: {
       id: 'gad_store_log_sanitizer',
       slug: 'json-log-sanitizer',

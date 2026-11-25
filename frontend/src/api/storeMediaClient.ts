@@ -44,7 +44,6 @@ function inferDefaultCategory(slug: string): StoreCategory {
 
 function specToOfflineListing(
   spec: GadgetSpec,
-  idx: number,
   overrides: Partial<StoreListingSummary> = {}
 ): StoreListingSummary {
   const storeSlug = overrides.storeSlug ?? spec.slug;
@@ -65,7 +64,7 @@ function specToOfflineListing(
     screenshotUrls,
     authorName: overrides.authorName ?? `${env.appName} Core Team`,
     authorUsername: overrides.authorUsername ?? 'gadgetos',
-    installsCount: overrides.installsCount ?? 48 - idx * 7,
+    installsCount: overrides.installsCount ?? 0,
     version: spec.version,
     nanoTaskCount: spec.nanoTasks.length,
     masterTaskCount: spec.masterTasks?.length ?? 0,
@@ -75,8 +74,8 @@ function specToOfflineListing(
 }
 
 function buildOfflineCatalog(): Array<{ summary: StoreListingSummary; spec: GadgetSpec }> {
-  const base = DEFAULT_GADGETS.map((spec, idx) => ({
-    summary: specToOfflineListing(spec, idx),
+  const base = DEFAULT_GADGETS.map((spec) => ({
+    summary: specToOfflineListing(spec),
     spec,
   }));
   const localPublished = (readOfflineGadgets() ?? []).filter(
@@ -86,7 +85,7 @@ function buildOfflineCatalog(): Array<{ summary: StoreListingSummary; spec: Gadg
     const storeSlug = pub.storeSlug ?? pub.slug;
     if (!base.some((b) => b.summary.storeSlug === storeSlug)) {
       base.unshift({
-        summary: specToOfflineListing(pub.spec, 0, {
+        summary: specToOfflineListing(pub.spec, {
           id: pub.id,
           storeSlug,
           storeDescription: pub.storeDescription || pub.subtitle,
@@ -95,7 +94,7 @@ function buildOfflineCatalog(): Array<{ summary: StoreListingSummary; spec: Gadg
           screenshotUrls: pub.screenshotUrls ?? [],
           authorName: pub.authorDisplayName || ensureOfflineSession().user.displayName,
           authorUsername: ensureOfflineSession().user.username ?? 'creator',
-          installsCount: pub.installsCount ?? 1,
+          installsCount: pub.installsCount ?? 0,
         }),
         spec: pub.spec,
       });

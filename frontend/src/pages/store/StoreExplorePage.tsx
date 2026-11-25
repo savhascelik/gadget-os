@@ -12,6 +12,7 @@ import type { FrontendEnv, OsThemeMode } from '../../config/env';
 import type { NanoStatusKind } from '../../desktop/MenuBar';
 import type { UiDictionary } from '../../i18n/en';
 import { StoreAppCard } from '../../store/StoreAppCard';
+import { StoreMediaCard } from '../../store/StoreMediaCard';
 import { formatStoreCategoryLabel } from '../../store/storeCategories';
 import { StorePlatformHeader } from '../StorePlatformHeader';
 import { StoreCategoryRail, type StoreSortOption } from './StoreCategoryRail';
@@ -33,31 +34,13 @@ export interface StoreExplorePageProps {
   onInstalledGadget: (gadget: DesktopGadgetRecord) => void;
 }
 
-function sortStoreListings(
-  items: StoreListingSummary[],
-  sortBy: StoreSortOption
-): StoreListingSummary[] {
+function sortStoreListings(items: StoreListingSummary[], sortBy: StoreSortOption): StoreListingSummary[] {
   const copy = [...items];
-  if (sortBy === 'popular') {
-    return copy.sort((a, b) => b.installsCount - a.installsCount);
-  }
-  if (sortBy === 'newest') {
-    return copy.reverse();
-  }
-  return copy.sort((a, b) => {
-    const aVision =
-      a.category === 'vision_ocr' ||
-      /ocr|image|photo|receipt|multimodal|vision/i.test(`${a.title} ${a.storeDescription}`)
-        ? 1
-        : 0;
-    const bVision =
-      b.category === 'vision_ocr' ||
-      /ocr|image|photo|receipt|multimodal|vision/i.test(`${b.title} ${b.storeDescription}`)
-        ? 1
-        : 0;
-    if (bVision !== aVision) return bVision - aVision;
-    return b.installsCount - a.installsCount;
-  });
+  if (sortBy === 'popular') return copy.sort((a, b) => b.installsCount - a.installsCount);
+  if (sortBy === 'newest') return copy.reverse();
+  const visionRank = (x: StoreListingSummary) =>
+    x.category === 'vision_ocr' || /ocr|image|photo|receipt|multimodal|vision/i.test(`${x.title} ${x.storeDescription}`) ? 1 : 0;
+  return copy.sort((a, b) => visionRank(b) - visionRank(a) || b.installsCount - a.installsCount);
 }
 
 export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
@@ -73,7 +56,6 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
   onNavigateAuth,
   onSelectApp,
   onOpenPwa,
-  onInstalledGadget,
 }) => {
   const isLight = theme === 'light';
   const [selectedCategory, setSelectedCategory] = useState<StoreCategory | 'all'>('all');
@@ -86,8 +68,7 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
   useEffect(() => {
     let active = true;
     void backendClient.fetchStoreListings({}).then((res) => {
-      if (!active) return;
-      setAllCatalog(res.listings);
+      if (active) setAllCatalog(res.listings);
     });
     return () => {
       active = false;
@@ -111,39 +92,38 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
     void loadFiltered(selectedCategory, searchQuery);
   }, [loadFiltered, searchQuery, selectedCategory]);
 
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: allCatalog.length };
-    for (const item of allCatalog) {
-      counts[item.category] = (counts[item.category] ?? 0) + 1;
+  const displayedListings = useMemo(() => sortStoreListings(filteredCatalog, sortBy), [filteredCatalog, sortBy]);
+  const isDefaultExplore = selectedCategory === 'all' && !searchQuery.trim();
+  const heroSource = allCatalog.length > 0 ? allCatalog : displayedListings;
+  const featuredWorkspaces = useMemo(() => {
+    const spotlightSlug = (heroSource.find((x) => x.storeSlug === 'region-ocr-snipper') ?? heroSource[0])?.storeSlug;
+    const pool = displayedListings.filter((x) => x.storeSlug !== spotlightSlug);
+    const seenCategories = new Set<string>();
+    const picked: StoreListingSummary[] = [];
+    for (const item of pool) {
+      if (!seenCategories.has(item.category)) {
+        seenCategories.add(item.category);
+        picked.push(item);
+        if (picked.length === 3) return picked;
+      }
     }
-    return counts;
-  }, [allCatalog]);
-
-  const displayedListings = useMemo(
-    () => sortStoreListings(filteredCatalog, sortBy),
-    [filteredCatalog, sortBy]
-  );
-
-  const handleQuickInstall = useCallback(
-    async (item: StoreListingSummary) => {
-      const res = await backendClient.installStoreGadget(item.storeSlug);
-      onInstalledGadget(res.gadget);
-    },
-    [onInstalledGadget]
-  );
-
-  const activeHeading =
-    selectedCategory === 'all'
-      ? 'All Hybrid Applications'
-      : formatStoreCategoryLabel(selectedCategory);
+    for (const item of pool) {
+      if (!picked.some((p) => p.storeSlug === item.storeSlug)) {
+        picked.push(item);
+        if (picked.length === 3) break;
+      }
+    }
+    return picked.length > 0 ? picked : displayedListings.slice(0, 3);
+  }, [displayedListings, heroSource]);
+  const filteredHeading = searchQuery.trim()
+    ? `Results for "${searchQuery.trim()}"`
+    : formatStoreCategoryLabel(selectedCategory);
 
   return (
     <div
       data-testid="store-explore-page"
       data-theme={theme}
-      className={`min-h-screen w-full overflow-y-auto ${
-        isLight ? 'bg-[#F8FAFC] text-[#0F172A]' : 'bg-[#0B0D11] text-zinc-100'
-      }`}
+      className={`min-h-screen w-full overflow-y-auto ${isLight ? 'bg-white text-[#0F172A]' : 'bg-[#0B0D11] text-zinc-100'}`}
     >
       <StorePlatformHeader
         cfg={cfg}
@@ -165,87 +145,93 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
         onWalletSync={onWalletSync}
       />
 
-      <main className="mx-auto max-w-7xl space-y-8 px-6 py-8">
-        {!searchQuery.trim() && allCatalog.length > 0 && (
+      <main className="mx-auto max-w-7xl space-y-10 px-6 py-7">
+        <StoreCategoryRail
+          selectedCategory={selectedCategory}
+          sortBy={sortBy}
+          isLight={isLight}
+          onSelectCategory={setSelectedCategory}
+          onChangeSort={setSortBy}
+        />
+
+        {isDefaultExplore && heroSource.length > 0 && (
           <StoreHeroShowcase
-            listings={allCatalog}
+            listings={heroSource}
             isLight={isLight}
             onSelectApp={onSelectApp}
             onOpenPwa={onOpenPwa}
           />
         )}
 
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
-          <StoreCategoryRail
-            selectedCategory={selectedCategory}
-            categoryCounts={categoryCounts}
-            sortBy={sortBy}
-            isLight={isLight}
-            onSelectCategory={setSelectedCategory}
-            onChangeSort={setSortBy}
-          />
-
-          <section aria-label="Gadget Store Catalog" className="min-w-0 flex-1 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight">{activeHeading}</h2>
-                <p className={`text-xs ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}>
-                  Install once. Runs $0.00 locally on Desktop Gemini Nano or seamlessly via Hybrid
-                  Safety Net on Android &amp; iPhone.
-                </p>
-              </div>
-              <span
-                className={`rounded-lg border px-2.5 py-1 font-mono text-xs tabular-nums ${
-                  isLight
-                    ? 'border-slate-900/10 bg-white text-[#475569]'
-                    : 'border-white/[0.08] bg-[#12141A] text-zinc-300'
-                }`}
-              >
-                {displayedListings.length} {displayedListings.length === 1 ? 'app' : 'apps'}
-              </span>
-            </div>
-
-            {loading ? (
-              <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/[0.06] py-16 text-xs text-zinc-400">
-                <Loader2 size={16} strokeWidth={1.5} className="animate-spin text-emerald-400" />
-                <span>Loading Gadget Store catalog...</span>
-              </div>
-            ) : displayedListings.length === 0 ? (
-              <div
-                className={`flex flex-col items-center justify-center rounded-2xl border py-16 text-center ${
-                  isLight
-                    ? 'border-slate-900/[0.08] bg-white text-[#475569]'
-                    : 'border-white/[0.08] bg-[#12141A] text-zinc-400'
-                }`}
-              >
-                <SearchX size={24} strokeWidth={1.5} className="mb-2 text-zinc-500" />
-                <p className="text-sm font-medium">No Store applications matched your filter</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    setSearchQuery('');
-                  }}
-                  className="mt-3 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-                >
-                  Reset Filters
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-20 text-xs text-zinc-400">
+            <Loader2 size={16} strokeWidth={1.5} className="animate-spin text-emerald-500" />
+            <span>Loading Store catalog...</span>
+          </div>
+        ) : displayedListings.length === 0 ? (
+          <div className={`flex flex-col items-center justify-center rounded-2xl py-16 text-center ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
+            <SearchX size={24} strokeWidth={1.5} className="mb-2 opacity-70" />
+            <p className="text-sm font-medium">No applications matched your filter</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('all');
+                setSearchQuery('');
+              }}
+              className={`mt-3 rounded-full border px-4 py-1.5 text-xs font-medium transition ${
+                isLight
+                  ? 'border-slate-900/15 bg-slate-50 text-[#0F172A] hover:bg-slate-100'
+                  : 'border-white/12 bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]'
+              }`}
+            >
+              Reset Filters
+            </button>
+          </div>
+        ) : isDefaultExplore ? (
+          <div className="space-y-12">
+            <section aria-label="Recommended for you" className="space-y-4">
+              <h2 className="text-lg font-semibold tracking-tight">Recommended for you</h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
                 {displayedListings.map((item) => (
                   <StoreAppCard
                     key={item.storeSlug}
                     listing={item}
                     isLight={isLight}
                     onSelect={(selected) => onSelectApp(selected.storeSlug)}
-                    onQuickInstall={handleQuickInstall}
                   />
                 ))}
               </div>
-            )}
+            </section>
+
+            <section aria-label="Featured workspaces" className="space-y-4">
+              <h2 className="text-lg font-semibold tracking-tight">Featured workspaces</h2>
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                {featuredWorkspaces.map((item) => (
+                  <StoreMediaCard
+                    key={item.storeSlug}
+                    listing={item}
+                    isLight={isLight}
+                    onSelect={(selected) => onSelectApp(selected.storeSlug)}
+                  />
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : (
+          <section aria-label="Filtered Store Catalog" className="space-y-4">
+            <h2 className="text-lg font-semibold tracking-tight">{filteredHeading}</h2>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+              {displayedListings.map((item) => (
+                <StoreAppCard
+                  key={item.storeSlug}
+                  listing={item}
+                  isLight={isLight}
+                  onSelect={(selected) => onSelectApp(selected.storeSlug)}
+                />
+              ))}
+            </div>
           </section>
-        </div>
+        )}
       </main>
     </div>
   );

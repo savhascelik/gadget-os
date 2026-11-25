@@ -16,7 +16,7 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
     category: 'vision_ocr',
     storeDescription:
       'Extract structured key-value pairs and clean Markdown/CSV tables from whiteboard photos, slides, and document snips locally via Gemini Nano.',
-    installsCount: 342,
+    installsCount: 0,
     spec: {
       id: 'gad_store_region_ocr',
       slug: 'region-ocr-snipper',
@@ -109,7 +109,7 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
     category: 'finance_freelance',
     storeDescription:
       'Parse messy client briefs into estimated deliverables on-device, compute risk-buffered freelance quotes in JS, and escalate complex SOW clauses to Cloud Master.',
-    installsCount: 289,
+    installsCount: 0,
     spec: {
       id: 'gad_store_scope_rate',
       slug: 'scope-rate-analyzer',
@@ -210,7 +210,7 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
     category: 'finance_freelance',
     storeDescription:
       'Scan dinner or team expense receipts locally with multimodal Gemini Nano and compute instant tip, tax, and per-person splits.',
-    installsCount: 518,
+    installsCount: 0,
     spec: {
       id: 'gad_store_receipt_tip',
       slug: 'receipt-tip-studio',

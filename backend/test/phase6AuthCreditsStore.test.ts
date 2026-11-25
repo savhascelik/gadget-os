@@ -464,17 +464,27 @@ describe('Phase 6 — Auth, RBAC, Dual-Bucket Credits, Media, Store & Carbon AI 
     expect(fetchMediaRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(fetchMediaRes.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
 
-    // 3. Seeded Store catalog has 8 flagship Gadgets across all 5 categories with default 16:9 previews
+    // 3. Seeded Store catalog has 8 flagship Gadgets across all 5 categories with default 16:9 previews & zero fake installs
     const storeListRes = await app.request('/api/v1/store');
     expect(storeListRes.status).toBe(200);
     const storeList = await storeListRes.json();
     expect(storeList.listings.length).toBe(8);
     for (const item of storeList.listings) {
       expect(item.screenshotUrls.length).toBeGreaterThanOrEqual(2);
+      expect(item.installsCount).toBe(0);
     }
     const storeSlugs = storeList.listings.map((item: { storeSlug: string }) => item.storeSlug);
     expect(storeSlugs).toContain('canvas-region-ocr-snipper');
     expect(storeSlugs).toContain('change-order-reply-desk');
+
+    // Installing a seeded Store listing increments installsCount from 0 to 1
+    const seededInstallRes = await app.request('/api/v1/store/canvas-region-ocr-snipper/install', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    expect(seededInstallRes.status).toBe(201);
+    const seededInstalled = await seededInstallRes.json();
+    expect(seededInstalled.installsCount).toBe(1);
 
     const preview1Res = await app.request('/api/v1/pwa/canvas-region-ocr-snipper/preview-1.png');
     expect(preview1Res.status).toBe(200);

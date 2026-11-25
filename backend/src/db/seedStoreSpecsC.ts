@@ -7,7 +7,7 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
     category: 'vision_ocr',
     storeDescription:
       'Interactive HTML5 Canvas drag-rectangle crop selector with live pixel dimensions and cropped region preview, running multimodal Gemini Nano OCR ($0.00) and broadcasting ocr.extracted over os.bus.',
-    installsCount: 624,
+    installsCount: 0,
     spec: {
       id: 'gad_store_canvas_ocr',
       slug: 'canvas-region-ocr-snipper',
@@ -140,7 +140,7 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
     category: 'finance_freelance',
     storeDescription:
       'Subscribes live to os.bus quote.ready events, computes itemized change-order totals with tax and discount in JS, drafts polite client replies locally ($0.00), and escalates >$500 contracts to Cloud Master for formal legal amendment clauses.',
-    installsCount: 509,
+    installsCount: 0,
     spec: {
       id: 'gad_store_change_order',
       slug: 'change-order-reply-desk',
