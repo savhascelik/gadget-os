@@ -1,0 +1,31 @@
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Strictly ignore ALL environment secret files (only .env.example is tracked)
+.env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Ignore local runtime databases & uploaded media blobs
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+backend/data/
+*.pem
+*.key
+
+# Logs & OS metadata
+*.log
+.DS_Store
+Thumbs.db

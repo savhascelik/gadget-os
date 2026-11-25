@@ -1,0 +1,299 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ShieldCheck, X } from 'lucide-react';
+import { backendClient, type CreditWallet, type SessionState } from '../api/backendClient';
+import { useJudgeInviteAutoLogin } from '../auth/useJudgeInviteAutoLogin';
+import { env, type FrontendEnv } from '../config/env';
+import {
+  getEffectiveEnv,
+  loadRuntimeFirebaseOverrides,
+  saveRuntimeFirebaseOverrides,
+  subscribeRuntimeConfigChanges,
+} from '../config/runtimeKeys';
+import { useOsTheme } from '../config/theme';
+import { createEnDictionary } from '../i18n/en';
+import {
+  globalMeshBus,
+  globalToolRegistry,
+  type GadgetSandboxHostProps,
+  type OsMeshBus,
+  type ToolRegistry,
+} from '../runtime';
+import { CommandDock } from './CommandDock';
+import { DesktopLaunchpadGrid } from './DesktopLaunchpadGrid';
+import { GadgetWindow } from './GadgetWindow';
+import { useDesktopWorkspace } from './hooks/useDesktopWorkspace';
+import { MenuBar } from './MenuBar';
+import { OsRoutePagesHost } from './OsRoutePagesHost';
+import { resolveLocationRoute, type ResolvedOsRoute } from './osRouting';
+import { SettingsModal } from './SettingsModal';
+
+export { resolveLocationRoute, type ResolvedOsRoute } from './osRouting';
+
+export interface DesktopShellProps {
+  baseEnv?: FrontendEnv;
+  meshBus?: OsMeshBus;
+  toolRegistry?: ToolRegistry;
+  initialPathname?: string;
+  initialSearch?: string;
+  nanoExecutor?: GadgetSandboxHostProps['nanoExecutor'];
+  masterExecutor?: GadgetSandboxHostProps['masterExecutor'];
+}
+
+export const DesktopShell: React.FC<DesktopShellProps> = ({
+  baseEnv = env,
+  meshBus = globalMeshBus,
+  toolRegistry = globalToolRegistry,
+  initialPathname,
+  initialSearch,
+  nanoExecutor,
+  masterExecutor,
+}) => {
+  const [configVersion, setConfigVersion] = useState(0);
+  useEffect(() => subscribeRuntimeConfigChanges(() => setConfigVersion((v) => v + 1)), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const effectiveCfg = useMemo(() => getEffectiveEnv(baseEnv), [baseEnv, configVersion]);
+  const dict = useMemo(() => createEnDictionary(effectiveCfg), [effectiveCfg]);
+  const { theme, setTheme, toggleTheme } = useOsTheme(effectiveCfg.defaultTheme);
+  const isLight = theme === 'light';
+
+  const [route, setRoute] = useState<ResolvedOsRoute>(() =>
+    resolveLocationRoute({
+      pathname: initialPathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/'),
+      search: initialSearch ?? (typeof window !== 'undefined' ? window.location.search : ''),
+    })
+  );
+
+  useEffect(() => {
+    if (route.kind !== 'pwa' && !(route.kind === 'store' && route.slug) && typeof document !== 'undefined') {
+      document.title = effectiveCfg.appName;
+    }
+  }, [effectiveCfg.appName, route]);
+
+  useEffect(() => {
+    if (initialPathname !== undefined || typeof window === 'undefined') return;
+    const onPop = () =>
+      setRoute(resolveLocationRoute({ pathname: window.location.pathname, search: window.location.search }));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [initialPathname]);
+
+  const navigateRoute = useCallback((nextUrl: string, nextResolved: ResolvedOsRoute) => {
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({}, '', nextUrl);
+    }
+    setRoute(nextResolved);
+  }, []);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [vipBanner, setVipBanner] = useState<string | null>(null);
+
+  const ws = useDesktopWorkspace({
+    effectiveCfg,
+    meshBus,
+    toolRegistry,
+    onRequireSettings: () => setSettingsOpen(true),
+  });
+
+  const syncedUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sess = ws.session;
+    if (!sess || sess.user.role === 'guest' || syncedUserRef.current === sess.user.id) return;
+    syncedUserRef.current = sess.user.id;
+    if (sess.settings?.theme === 'dark' || sess.settings?.theme === 'light') {
+      setTheme(sess.settings.theme);
+    }
+    if (sess.settings?.preferredArchitectModel) {
+      const overrides = loadRuntimeFirebaseOverrides();
+      if (!overrides.architectModel) {
+        saveRuntimeFirebaseOverrides({
+          ...overrides,
+          architectModel: sess.settings.preferredArchitectModel,
+        });
+      }
+    }
+  }, [setTheme, ws.session]);
+
+  const applySessionTransition = useCallback(
+    (nextSession: SessionState) => {
+      ws.setSession(nextSession);
+      void ws.reloadDesktopForUser(nextSession.user.id);
+    },
+    [ws]
+  );
+
+  useJudgeInviteAutoLogin({
+    initialSearch,
+    onActivated: useCallback(
+      (nextSession: SessionState, bannerMessage: string) => {
+        applySessionTransition(nextSession);
+        setVipBanner(bannerMessage);
+      },
+      [applySessionTransition]
+    ),
+  });
+
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    toggleTheme();
+    if (ws.session && ws.session.user.role !== 'guest') {
+      void backendClient.updateMySettings({ theme: nextTheme }).catch(() => undefined);
+    }
+  }, [theme, toggleTheme, ws.session]);
+
+  const handleWalletSync = useCallback(
+    (wallet: CreditWallet) => ws.setSession((prev) => (prev ? { ...prev, wallet } : prev)),
+    [ws]
+  );
+
+  const openStorePage = useCallback(() => {
+    navigateRoute('/store', { kind: 'store' });
+  }, [navigateRoute]);
+
+  if (route.kind !== 'desktop') {
+    return (
+      <OsRoutePagesHost
+        route={route}
+        cfg={effectiveCfg}
+        dict={dict}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        nanoStatus={ws.nanoStatus}
+        session={ws.session}
+        gadgets={ws.gadgets}
+        meshBus={meshBus}
+        toolRegistry={toolRegistry}
+        nanoExecutor={nanoExecutor}
+        masterExecutor={masterExecutor}
+        navigateRoute={navigateRoute}
+        onSessionChange={applySessionTransition}
+        onWalletSync={handleWalletSync}
+        onAcceptForkedGadget={ws.acceptForkedGadget}
+        onReplaceGadgetRecord={ws.replaceGadgetRecord}
+      />
+    );
+  }
+
+  return (
+    <div
+      data-testid="desktop-workspace"
+      data-theme={theme}
+      className={`os-desktop-canvas relative flex h-screen w-screen flex-col overflow-hidden ${
+        isLight ? 'text-[#0F172A]' : 'text-zinc-100'
+      }`}
+    >
+      <MenuBar
+        cfg={effectiveCfg}
+        dict={dict}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        nanoStatus={ws.nanoStatus}
+        warmupPercent={ws.warmupPercent}
+        onTriggerWarmup={ws.handleWarmup}
+        metrics={ws.metrics}
+        toolRegistry={toolRegistry}
+        session={ws.session}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenStore={openStorePage}
+        onOpenAuth={() => navigateRoute('/auth', { kind: 'auth', tab: 'signin', returnTo: '/' })}
+        onWalletSync={handleWalletSync}
+      />
+
+      {vipBanner && (
+        <div
+          role="status"
+          data-testid="judge-activated-banner"
+          className={`z-30 flex items-center justify-between gap-2 border-b px-4 py-1.5 text-xs font-medium ${
+            isLight
+              ? 'border-amber-600/30 bg-amber-50 text-[#92400E]'
+              : 'border-amber-500/30 bg-amber-500/12 text-amber-200'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <ShieldCheck size={14} strokeWidth={1.5} className="text-amber-400" />
+            <span>{vipBanner}</span>
+          </span>
+          <button type="button" aria-label="Dismiss VIP banner" onClick={() => setVipBanner(null)}>
+            <X size={13} strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
+
+      <main className="relative flex-1 overflow-hidden p-5">
+        <DesktopLaunchpadGrid
+          gadgets={ws.gadgets}
+          theme={theme}
+          cfg={effectiveCfg}
+          dict={dict}
+          onOpenGadget={ws.openOrToggleGadget}
+          onOpenStore={openStorePage}
+        />
+        {ws.gadgets.map((record) => (
+          <GadgetWindow
+            key={record.id}
+            record={record}
+            installedGadgets={ws.gadgets}
+            pinnedBusSourceGadgetId={ws.pinnedBusSources[record.id] ?? null}
+            isFocused={ws.focusedGadgetId === record.id}
+            theme={theme}
+            cfg={effectiveCfg}
+            dict={dict}
+            meshBus={meshBus}
+            toolRegistry={toolRegistry}
+            onFocus={ws.focusGadgetWindow}
+            onUpdateWindow={ws.updateGadgetWindow}
+            onChangePinnedBusSource={ws.setPinnedBusSource}
+            onRefineGadget={ws.handleRefineGadget}
+            onActivateVersion={ws.handleActivateGadgetVersion}
+            onForkGadget={ws.handleForkOwnedGadget}
+            onShareGadget={ws.handleShareGadget}
+            onOpenPublishShareModal={(rec) =>
+              navigateRoute(`/publish/${encodeURIComponent(rec.id)}`, {
+                kind: 'publish',
+                gadgetId: rec.id,
+              })
+            }
+            onTelemetryActivity={ws.handleTelemetryActivity}
+            onNavigateSharedPreview={(slug) => navigateRoute(`/g/${slug}`, { kind: 'shared', slug })}
+            onOpenStandalonePwa={(slug) => navigateRoute(`/app/${slug}`, { kind: 'pwa', slug })}
+            nanoExecutor={nanoExecutor}
+            masterExecutor={masterExecutor}
+          />
+        ))}
+      </main>
+
+      <CommandDock
+        gadgets={ws.gadgets}
+        focusedGadgetId={ws.focusedGadgetId}
+        theme={theme}
+        quota={ws.session?.quota}
+        dict={dict}
+        onSelectGadget={ws.openOrToggleGadget}
+        onOpenStore={openStorePage}
+        onCompileNewGadget={ws.handleCompileNewGadget}
+        onRunCodeMode={ws.handleRunCodeMode}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        theme={theme}
+        cfg={effectiveCfg}
+        dict={dict}
+        session={ws.session}
+        onJudgeQuickLogin={async () => {
+          applySessionTransition(await backendClient.loginAsJudge());
+        }}
+        onClaimAccount={async (params) => {
+          applySessionTransition(await backendClient.claimWorkspace(params));
+        }}
+        onArchitectModelSaved={(modelId) => {
+          if (ws.session && ws.session.user.role !== 'guest') {
+            void backendClient
+              .updateMySettings({ preferredArchitectModel: modelId })
+              .catch(() => undefined);
+          }
+        }}
+      />
+    </div>
+  );
+};

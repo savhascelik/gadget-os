@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@layer base {
+  :root,
+  html[data-theme="dark"],
+  html.dark {
+    --os-canvas: #090A0D;
+    --os-window: #12141A;
+    --os-border: rgba(255, 255, 255, 0.08);
+    --os-text-primary: #F4F4F6;
+    --os-text-secondary: #A1A8B8;
+    --os-emerald: #10B981;
+    --os-amber: #F59E0B;
+    --os-ice: #38BDF8;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color-scheme: dark;
+  }
+
+  html[data-theme="light"],
+  html.light {
+    --os-canvas: #F4F5F8;
+    --os-window: #FFFFFF;
+    --os-border: rgba(15, 23, 42, 0.09);
+    --os-text-primary: #0F172A;
+    --os-text-secondary: #475569;
+    --os-emerald: #059669;
+    --os-amber: #D97706;
+    --os-ice: #0284C7;
+    color-scheme: light;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--os-canvas);
+    color: var(--os-text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.os-desktop-canvas {
+  background-color: #090A0D;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.055), transparent 52%),
+    radial-gradient(circle at 85% 90%, rgba(56, 189, 248, 0.035), transparent 45%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+.os-desktop-canvas[data-theme="light"],
+html[data-theme="light"] .os-desktop-canvas {
+  background-color: #F4F5F8;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(5, 150, 105, 0.065), transparent 54%),
+    radial-gradient(circle at 85% 90%, rgba(2, 132, 199, 0.05), transparent 46%),
+    linear-gradient(to right, rgba(15, 23, 42, 0.042) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.042) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
