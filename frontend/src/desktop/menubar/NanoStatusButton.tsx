@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Cpu, KeyRound, Loader2 } from 'lucide-react';
+import { globalNanoScheduler } from '../../ai/localNanoQueue';
 import type { UiDictionary } from '../../i18n/en';
 import type { NanoStatusKind } from '../MenuBar';
 
@@ -22,6 +23,17 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
   onTriggerWarmup,
   onOpenSettings,
 }) => {
+  const [queuedCount, setQueuedCount] = useState(() => globalNanoScheduler.getSnapshot().queuedCount);
+
+  useEffect(() => {
+    setQueuedCount(globalNanoScheduler.getSnapshot().queuedCount);
+    return globalNanoScheduler.subscribe(() => {
+      setQueuedCount(globalNanoScheduler.getSnapshot().queuedCount);
+    });
+  }, []);
+
+  const queueSuffix = queuedCount > 0 ? ` · Queue ${queuedCount}` : '';
+
   if (nanoStatus === 'warming') {
     return (
       <button
@@ -38,7 +50,10 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
           strokeWidth={1.5}
           className={`animate-spin ${isLight ? 'text-[#059669]' : 'text-emerald-400'}`}
         />
-        <span>{dict.menuBar.nanoWarming(warmupPercent)}</span>
+        <span>
+          {dict.menuBar.nanoWarming(warmupPercent)}
+          {queueSuffix}
+        </span>
       </button>
     );
   }
@@ -58,7 +73,7 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
         <span
           className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-[#059669]' : 'bg-emerald-400'}`}
         />
-        <span>On-Device Ready ($0.00)</span>
+        <span>On-Device Ready ($0.00){queueSuffix}</span>
       </button>
     );
   }
@@ -80,7 +95,7 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
             isLight ? 'bg-[#D97706]' : 'bg-amber-400'
           }`}
         />
-        <span>Download Local Nano (1-Click)</span>
+        <span>Download Local Nano (1-Click){queueSuffix}</span>
       </button>
     );
   }
@@ -98,7 +113,10 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
         }`}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-sky-600' : 'bg-sky-400'}`} />
-        <span>{dict.menuBar.nanoFallback}</span>
+        <span>
+          {dict.menuBar.nanoFallback}
+          {queueSuffix}
+        </span>
       </button>
     );
   }
@@ -120,7 +138,10 @@ export const NanoStatusButton: React.FC<NanoStatusButtonProps> = ({
           strokeWidth={1.5}
           className={isLight ? 'text-[#059669]' : 'text-emerald-400'}
         />
-        <span>{dict.menuBar.nanoIdle}</span>
+        <span>
+          {dict.menuBar.nanoIdle}
+          {queueSuffix}
+        </span>
       </button>
       <button
         type="button"

@@ -64,6 +64,12 @@ export const toneStudioGadget: GadgetSpec = {
       `,
     },
   ],
+  inboxSchema: [
+    { name: 'draftText', type: 'string', description: 'Rough draft email, reply, or message to polish', required: true },
+  ],
+  outboxSchema: [
+    { name: 'polishedText', type: 'string', description: 'Rewritten executive or diplomatic message', required: true },
+  ],
   architectSummary: {
     deterministicJs:
       'Live word-count telemetry, percentage brevity deltas across variants, and one-click host clipboard integration.',
@@ -254,6 +260,14 @@ export const toneStudioGadget: GadgetSpec = {
         btn.textContent = prev;
       }, 1200);
     });
+  });
+
+  window.os.inbox.onReceive(function(data) {
+    if (data && data.draftText) {
+      draftInput.value = String(data.draftText).trim();
+      updateSourceWordCount();
+      errBanner.style.display = 'none';
+    }
   });
 
   window.os.tools.onAction('formatDraft', async function(args) {

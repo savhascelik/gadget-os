@@ -81,6 +81,23 @@ export const receiptSplitterGadget: GadgetSpec = {
       `,
     },
   ],
+  inboxSchema: [
+    { name: 'merchant', type: 'string', description: 'Merchant or restaurant name', required: false },
+    { name: 'subtotal', type: 'number', description: 'Subtotal before tax and tip', required: true },
+    { name: 'tax', type: 'number', description: 'Tax amount if present', required: false },
+    { name: 'rawReceiptText', type: 'string', description: 'Optional raw OCR receipt text', required: false },
+  ],
+  outboxSchema: [
+    { name: 'task', type: 'string', description: 'Expense settlement action item', required: true },
+    { name: 'owner', type: 'string', description: 'Responsible team or diner', required: true },
+    {
+      name: 'priority',
+      type: 'string',
+      description: 'Task urgency level',
+      required: true,
+      enumValues: ['HIGH', 'MEDIUM', 'LOW'],
+    },
+  ],
   architectSummary: {
     deterministicJs:
       'Client FileReader image encoding, instant tip slider & diner split arithmetic, tabular line-item ledger, and cross-window OS Mesh action dispatch.',
@@ -436,8 +453,21 @@ export const receiptSplitterGadget: GadgetSpec = {
       status: 'todo',
       sourceGadget: 'Receipt & Split Calculator'
     };
-    await window.os.bus.emit('action.item_created', item);
-    showBanner('Dispatched "' + item.task + '" over OS Mesh Bus to Action Board.', 'ok');
+    await window.os.outbox.send(item, { topic: 'action.item_created' });
+    showBanner('Dispatched "' + item.task + '" to Outbox -> Action Board.', 'ok');
+  });
+
+  window.os.inbox.onReceive(function(data, meta) {
+    if (!data) return;
+    if (data.merchant) {
+      merchant = String(data.merchant);
+      merchantHeading.textContent = merchant + ' — Split Calculator';
+    }
+    if (data.rawReceiptText) receiptText.value = String(data.rawReceiptText);
+    if (data.subtotal !== undefined) subInput.value = Number(data.subtotal || 0).toFixed(2);
+    if (data.tax !== undefined) taxInput.value = Number(data.tax || 0).toFixed(2);
+    recalculateUI();
+    showBanner('Synced receipt figures from ' + ((meta && meta.sourceTitle) || 'Inbox') + '.', 'ok');
   });
 
   window.os.tools.onAction('calculateSplit', async function(args) {

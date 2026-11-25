@@ -4,6 +4,7 @@ import { getEffectiveEnv } from '../config/runtimeKeys';
 import { executeHybridCloudGeneration } from './cloudBridge';
 import type {
   DeclaredToolSpec,
+  GadgetSchemaField,
   GadgetSpec,
   MasterTaskSpec,
   NanoTaskSpec,
@@ -122,6 +123,8 @@ export async function compileGadgetWithMaster(
     synthesizedGlobalTools?: Array<
       Omit<DeclaredToolSpec, 'inputSchema'> & { inputSchema?: DeclaredToolSpec['inputSchema'] }
     >;
+    inboxSchema?: GadgetSchemaField[];
+    outboxSchema?: GadgetSchemaField[];
     architectSummary: GadgetSpec['architectSummary'];
     htmlCode: string;
   };
@@ -169,6 +172,12 @@ export async function compileGadgetWithMaster(
     nanoTasks: normalizedNanoTasks,
     masterTasks: raw.masterTasks ?? [],
     declaredTools: normalizedDeclaredTools,
+    ...(raw.inboxSchema?.length
+      ? { inboxSchema: raw.inboxSchema.slice(0, cfg.maxNanoSchemaFields) }
+      : {}),
+    ...(raw.outboxSchema?.length
+      ? { outboxSchema: raw.outboxSchema.slice(0, cfg.maxNanoSchemaFields) }
+      : {}),
     architectSummary: raw.architectSummary,
     htmlCode: raw.htmlCode,
   };

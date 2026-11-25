@@ -94,6 +94,20 @@ export const ndaScannerGadget: GadgetSpec = {
       `,
     },
   ],
+  inboxSchema: [
+    { name: 'clauseText', type: 'string', description: 'Contract, SOW, or NDA clause text to scan', required: true },
+  ],
+  outboxSchema: [
+    {
+      name: 'riskLevel',
+      type: 'string',
+      description: 'Assessed clause risk severity',
+      required: true,
+      enumValues: ['SAFE', 'WATCH', 'HIGH_RISK'],
+    },
+    { name: 'clauseCategory', type: 'string', description: 'Clause legal category', required: true },
+    { name: 'keyConcern', type: 'string', description: 'Primary commercial or legal concern', required: true },
+  ],
   architectSummary: {
     deterministicJs:
       'Severity badge styling, privacy gate keeping SAFE/WATCH clauses strictly local, and redline copy workflow.',
@@ -326,6 +340,13 @@ export const ndaScannerGadget: GadgetSpec = {
     const orig = btnCopyRedline.textContent;
     btnCopyRedline.textContent = 'Copied';
     setTimeout(function() { btnCopyRedline.textContent = orig; }, 1200);
+  });
+
+  window.os.inbox.onReceive(function(data) {
+    if (data && data.clauseText) {
+      clauseInput.value = String(data.clauseText);
+      errBox.style.display = 'none';
+    }
   });
 
   window.os.tools.onAction('triageClause', async function(args) {

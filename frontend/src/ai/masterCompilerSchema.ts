@@ -114,6 +114,16 @@ export function buildMasterCompilerSchema(): ObjectSchema {
         description: 'Optional standalone Global Utility Tools added to the OS Tool Registry',
         items: declaredToolSchema,
       }),
+      inboxSchema: Schema.array({
+        description:
+          'Optional structured input fields accepted when other Gadgets send messages to this Gadget Inbox',
+        items: fieldSchema,
+      }),
+      outboxSchema: Schema.array({
+        description:
+          'Optional structured output fields emitted by this Gadget via window.os.outbox.send',
+        items: fieldSchema,
+      }),
       architectSummary: Schema.object({
         properties: {
           deterministicJs: Schema.string({
@@ -132,7 +142,13 @@ export function buildMasterCompilerSchema(): ObjectSchema {
           'Complete standalone HTML body + inline <script> using gadget-ui.css classes and window.os SDK',
       }),
     },
-    optionalProperties: ['masterTasks', 'declaredTools', 'synthesizedGlobalTools'],
+    optionalProperties: [
+      'masterTasks',
+      'declaredTools',
+      'synthesizedGlobalTools',
+      'inboxSchema',
+      'outboxSchema',
+    ],
   });
 }
 

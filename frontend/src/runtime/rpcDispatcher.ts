@@ -143,6 +143,22 @@ export async function dispatchGadgetRpcCall(
       return { delivered: true };
     }
 
+    case 'outbox.send': {
+      const topic = String(req.params.topic || 'inbox.message').trim() || 'inbox.message';
+      const targetGadgetId =
+        typeof req.params.targetGadgetId === 'string' && req.params.targetGadgetId.trim()
+          ? req.params.targetGadgetId.trim()
+          : undefined;
+      meshBus.emit(topic, req.params.payload, {
+        sourceGadgetId: gadget.id,
+        sourceSlug: gadget.slug,
+        sourceTitle: gadget.title,
+        sourceVersion: gadget.version,
+        ...(targetGadgetId ? { targetGadgetId } : {}),
+      });
+      return { sent: true, topic, targetGadgetId: targetGadgetId ?? null };
+    }
+
     case 'tools.call': {
       const toolName = String(req.params.toolName ?? '').trim();
       const args = (req.params.args ?? {}) as Record<string, unknown>;

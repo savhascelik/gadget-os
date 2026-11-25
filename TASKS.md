@@ -171,3 +171,24 @@
 - [x] **T-24 — Rich Store Preview Cards (`Screenshots (2)`) & Flagship Curated Catalog (`8` Store Apps)**
   - Implement a zero-dependency `1280x720` architectural preview PNG generator (`GET /api/v1/pwa/:slug/preview-1.png` & `/preview-2.png` in `backend/src/utils/storePreviewPng.ts`, `<= 250` lines) and wire default preview URLs onto seeded Store listings so `/store/:slug` showcases crisp visual previews (`Screenshots (2)`) alongside the `Try App Live ($0.00)` stage.
   - Expand seeded Store catalog to **8 flagship Hybrid AI apps** (adding interactive Canvas Region Crop OCR & Live Change-Order Reply Desk) and verify `100%` passing automated tests + Zero God-Components (`<= 320` lines).
+
+
+---
+
+### Phase 9: Universal Inter-App `Inbox / Outbox`, `$0` Nano Semantic Schema Adapter & Priority Local GPU Queue
+- [x] **T-25 — Priority Local GPU Execution Queue (`frontend/src/ai/localNanoQueue.ts`)**
+  - Implement a single-concurrency (`maxConcurrency = 1`) Priority FIFO Scheduler (`LocalNanoScheduler`) protecting local Chrome GPU VRAM across multiple open Gadgets.
+  - Prioritize interactive user clicks (`priority: 'interactive'`) strictly ahead of background Inbox schema translations (`priority: 'inbox_adapter'`), exposing live queue state (`activeCount`, `queuedCount`).
+
+- [x] **T-26 — Declarative `inboxSchema` / `outboxSchema` Contract & Universal `$0` Nano Schema Adapter (`frontend/src/runtime/inboxAdapter.ts`)**
+  - Extend `GadgetSpec`, `masterCompilerSchema.ts`, `prompts.ts`, and `window.os` (`window.os.inbox.onReceive`, `window.os.outbox.send`) with declarative `inboxSchema` and `outboxSchema`.
+  - Implement 2-path adaptation in `adaptIncomingPayloadToSchema`:
+    1. **Fast Path (`0ms`, `0` AI tokens):** Direct pass-through when incoming payload fields already satisfy the receiver's `inboxSchema`.
+    2. **Semantic Nano Adapter (`$0.00` via `PREFER_ON_DEVICE` at `priority: 'inbox_adapter'`):** Translates arbitrary foreign JSON/text payloads into the receiver's grammar-locked `inboxSchema` via Chrome's 3B `Gemini Nano` (with graceful generic delivery into `inbox.onReceive`, matching `os.bus` listeners, or primary input fields for legacy Gadgets — zero app-specific hardcoding).
+
+- [x] **T-27 — WhatsApp/Email-Style Per-Window `Inbox (N)` Drawer (`Hold for Approval` vs `Auto-Process`) & Clean-Up of Legacy One-Off Alias**
+  - Add unread **`Inbox (N)`** badge in `WindowTitleBar` (extracting `WindowExecutionPill.tsx` to keep all components `<= 300` lines) and `WindowInboxDrawer.tsx` with per-Gadget **`Hold for Approval`** (manual preview + `Accept & Adapt`) vs **`Auto-Process`** toggle, plus targeted/broadcast `Outbox` routing.
+  - Add clean `inboxSchema` / `outboxSchema` + `window.os.inbox.onReceive` to built-in/seeded Gadgets and remove any previous manual field-aliasing workarounds.
+
+- [x] **T-28 — Automated Priority Queue, Schema Adapter & Inbox Integration Tests**
+  - Verify `LocalNanoScheduler` priority preemption (`[1, 4, 2, 3]` ordering), `0ms` direct match vs `$0` Nano translation in `inboxAdapter`, and `Hold for Approval` vs `Auto-Process` UI flows in `WindowInboxDrawer` while keeping `100%` of monorepo tests and `secretHygiene` / Zero God-Components (`<= 310` lines) green.

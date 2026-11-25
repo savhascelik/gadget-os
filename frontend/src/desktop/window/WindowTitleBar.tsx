@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ExternalLink,
+  Inbox,
   Maximize2,
   Minimize2,
   Minus,
@@ -15,6 +16,7 @@ import type { UiDictionary } from '../../i18n/en';
 import type { SandboxActivityState } from '../../runtime';
 import { GadgetIcon } from '../GadgetIcon';
 import { BusSourceFilterPopover } from './BusSourceFilterPopover';
+import { WindowExecutionPill } from './WindowExecutionPill';
 
 export interface WindowTitleBarProps {
   record: DesktopGadgetRecord;
@@ -25,6 +27,10 @@ export interface WindowTitleBarProps {
   activity: SandboxActivityState;
   brainOpen: boolean;
   onToggleBrain: () => void;
+  inboxOpen?: boolean;
+  inboxUnreadCount?: number;
+  inboxAdaptingCount?: number;
+  onToggleInbox?: () => void;
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
   onSelectBusSource: (sourceGadgetId: string | null) => void;
   onOpenPwa: () => void;
@@ -42,6 +48,10 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
   activity,
   brainOpen,
   onToggleBrain,
+  inboxOpen = false,
+  inboxUnreadCount = 0,
+  inboxAdaptingCount = 0,
+  onToggleInbox,
   onPointerDown,
   onSelectBusSource,
   onOpenPwa,
@@ -60,111 +70,8 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
     ? 'text-[#475569] hover:bg-slate-200/70 hover:text-[#0F172A]'
     : 'text-zinc-400 hover:bg-white/10 hover:text-zinc-100';
 
-  const renderExecutionPill = () => {
-    if (activity.state === 'running_nano') {
-      return (
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-            isLight
-              ? 'border-emerald-600/35 bg-emerald-600/10 text-[#059669]'
-              : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 animate-ping rounded-full ${
-              isLight ? 'bg-[#059669]' : 'bg-emerald-400'
-            }`}
-          />
-          <span>Running Nano...</span>
-        </span>
-      );
-    }
-    if (activity.state === 'running_master') {
-      return (
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-            isLight
-              ? 'border-amber-600/35 bg-amber-500/12 text-[#D97706]'
-              : 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 animate-ping rounded-full ${
-              isLight ? 'bg-[#D97706]' : 'bg-amber-400'
-            }`}
-          />
-          <span>{dict.windowChrome.masterBadge}...</span>
-        </span>
-      );
-    }
-    if (activity.state === 'completed') {
-      if (activity.source === 'on_device') {
-        return (
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-              isLight
-                ? 'border-emerald-600/30 bg-emerald-600/10 text-[#059669]'
-                : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-[#059669]' : 'bg-emerald-400'}`}
-            />
-            <span>
-              {dict.windowChrome.localBadge} · {activity.latencyMs}ms
-            </span>
-          </span>
-        );
-      }
-      if (activity.source === 'in_cloud_fallback') {
-        return (
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-              isLight
-                ? 'border-sky-600/30 bg-sky-500/10 text-sky-700'
-                : 'border-sky-400/35 bg-sky-400/15 text-sky-200'
-            }`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-sky-600' : 'bg-sky-400'}`} />
-            <span>
-              {dict.windowChrome.cloudFallbackBadge} · {activity.latencyMs}ms
-            </span>
-          </span>
-        );
-      }
-      return (
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-            isLight
-              ? 'border-amber-600/30 bg-amber-500/12 text-[#D97706]'
-              : 'border-amber-500/35 bg-amber-500/15 text-amber-200'
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-[#D97706]' : 'bg-amber-400'}`}
-          />
-          <span>
-            {dict.windowChrome.masterBadge} · {activity.latencyMs}ms
-          </span>
-        </span>
-      );
-    }
-
-    return (
-      <span
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-          isLight
-            ? 'border-emerald-600/28 bg-emerald-600/10 text-[#059669]'
-            : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
-        }`}
-      >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-[#059669]' : 'bg-emerald-400'}`}
-        />
-        <span>{dict.windowChrome.localBadge}</span>
-      </span>
-    );
-  };
+  const hasUnread = inboxUnreadCount > 0;
+  const activeInboxHighlight = inboxOpen || hasUnread || inboxAdaptingCount > 0;
 
   return (
     <header
@@ -205,7 +112,38 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {renderExecutionPill()}
+        <WindowExecutionPill activity={activity} theme={theme} dict={dict} />
+
+        {onToggleInbox && (
+          <button
+            type="button"
+            data-testid={`window-inbox-btn-${record.slug}`}
+            aria-expanded={inboxOpen}
+            onClick={onToggleInbox}
+            title="Inter-App Inbox & Schema Adapter"
+            className={`inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
+              activeInboxHighlight
+                ? isLight
+                  ? 'border-emerald-600/45 bg-emerald-600/12 text-[#059669]'
+                  : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+                : actionBtnClasses
+            }`}
+          >
+            <Inbox size={12} strokeWidth={1.5} />
+            <span>Inbox</span>
+            {hasUnread && (
+              <span
+                data-testid={`window-inbox-unread-${record.slug}`}
+                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold ${
+                  isLight ? 'bg-[#059669] text-white' : 'bg-emerald-400 text-[#091510]'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+                {inboxUnreadCount}
+              </span>
+            )}
+          </button>
+        )}
 
         <BusSourceFilterPopover
           currentGadget={record}

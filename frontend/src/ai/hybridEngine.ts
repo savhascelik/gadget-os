@@ -16,12 +16,18 @@ import type {
   NanoTaskSpec,
 } from './gadgetSpec';
 import {
+  globalNanoScheduler,
+  type LocalNanoScheduler,
+  type NanoQueuePriority,
+} from './localNanoQueue';
+import {
   getBrowserLanguageModel,
   normalizeInlineImageData,
   stripJsonCodeFences,
 } from './localNanoRuntime';
 import { buildFirebaseResponseSchema, buildJsonSchemaConstraint } from './schemaBuilder';
 
+export * from './localNanoQueue';
 export * from './localNanoRuntime';
 export * from './gadgetCompiler';
 export * from './codeModeRunner';
@@ -80,9 +86,13 @@ export async function runNanoTask<T = Record<string, unknown>>(
   options: {
     masterEscalationTask?: MasterTaskSpec;
     cfg?: FrontendEnv;
+    priority?: NanoQueuePriority;
+    scheduler?: LocalNanoScheduler;
   } = {}
 ): Promise<InferenceExecutionResult<T>> {
   const cfg = options.cfg ?? getEffectiveEnv();
+  const priority = options.priority ?? 'interactive';
+  const scheduler = options.scheduler ?? globalNanoScheduler;
   assertActiveGeminiModel(cfg.fallbackModel, 'VITE_FALLBACK_MODEL');
   assertActiveGeminiModel(cfg.architectModel, 'VITE_ARCHITECT_MODEL');
 
@@ -112,91 +122,97 @@ export async function runNanoTask<T = Record<string, unknown>>(
   }
 
   const startedAt = performance.now();
-  let rawJsonText = '';
-  let resolvedSource: 'on_device' | 'in_cloud_fallback' = 'on_device';
+  const { rawJsonText, resolvedSource } = await scheduler.schedule(priority, async () => {
+    let textOut = '';
+    let sourceOut: 'on_device' | 'in_cloud_fallback' = 'on_device';
 
-  if (input.imageBase64) {
-    const directLM = getBrowserLanguageModel();
-    if (directLM && typeof directLM.availability === 'function') {
-      try {
-        const visionAvail = await directLM.availability({
-          expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
-          expectedOutputs: [{ type: 'text', languages: ['en'] }],
-        });
-        if (visionAvail === 'downloadable' || visionAvail === 'after-download') {
-          const warm = await directLM.create({
+    if (input.imageBase64) {
+      const directLM = getBrowserLanguageModel();
+      if (directLM && typeof directLM.availability === 'function') {
+        try {
+          const visionAvail = await directLM.availability({
             expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
             expectedOutputs: [{ type: 'text', languages: ['en'] }],
           });
-          warm.destroy?.();
+          if (visionAvail === 'downloadable' || visionAvail === 'after-download') {
+            const warm = await directLM.create({
+              expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+              expectedOutputs: [{ type: 'text', languages: ['en'] }],
+            });
+            warm.destroy?.();
+          }
+        } catch {
+          // Proceed to Firebase PREFER_ON_DEVICE safety net
         }
-      } catch {
-        // Proceed to Firebase PREFER_ON_DEVICE safety net
       }
     }
-  }
 
-  let usedFirebase = false;
-  try {
-    const model = resolveGenerativeModel(
-      {
-        mode: InferenceMode.PREFER_ON_DEVICE,
-        onDeviceParams: {
-          createOptions: {
-            expectedInputs: input.imageBase64
-              ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
-              : [{ type: 'text', languages: ['en'] }],
-            expectedOutputs: [{ type: 'text', languages: ['en'] }],
-            initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
-          },
-          promptOptions: { responseConstraint: jsonConstraint },
-        },
-        inCloudParams: {
-          model: cfg.fallbackModel,
-          systemInstruction: systemPrompt,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            responseSchema: firebaseSchema,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          },
-        },
-      },
-      cfg
-    );
-
-    const result = await model.generateContent({ contents: [{ role: 'user', parts }] });
-    rawJsonText = result.response.text();
-    resolvedSource =
-      result.response.inferenceSource === InferenceSource.IN_CLOUD ? 'in_cloud_fallback' : 'on_device';
-    usedFirebase = true;
-  } catch (err) {
-    if (!(err instanceof CloudCredentialsRequiredError)) throw err;
-  }
-
-  if (!usedFirebase) {
-    const directLM = getBrowserLanguageModel();
-    if (!directLM) throw new CloudCredentialsRequiredError();
-    const session = await directLM.create({
-      initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
-    });
+    let usedFirebase = false;
     try {
-      const userContent: Array<{ type: string; value: unknown }> = [];
-      if (boundedText) userContent.push({ type: 'text', value: boundedText });
-      if (input.imageBase64) {
-        const inlineData = normalizeInlineImageData(input.imageBase64, input.mimeType);
-        const blobRes = await fetch(`data:${inlineData.mimeType};base64,${inlineData.data}`);
-        const blob = await blobRes.blob();
-        const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
-        userContent.push({ type: 'image', value: bitmap });
-      }
-      rawJsonText = await session.prompt([{ role: 'user', content: userContent }], {
-        responseConstraint: jsonConstraint,
-      });
-      resolvedSource = 'on_device';
-    } finally {
-      session.destroy?.();
+      const model = resolveGenerativeModel(
+        {
+          mode: InferenceMode.PREFER_ON_DEVICE,
+          onDeviceParams: {
+            createOptions: {
+              expectedInputs: input.imageBase64
+                ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
+                : [{ type: 'text', languages: ['en'] }],
+              expectedOutputs: [{ type: 'text', languages: ['en'] }],
+              initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
+            },
+            promptOptions: { responseConstraint: jsonConstraint },
+          },
+          inCloudParams: {
+            model: cfg.fallbackModel,
+            systemInstruction: systemPrompt,
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseSchema: firebaseSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          },
+        },
+        cfg
+      );
+
+      const result = await model.generateContent({ contents: [{ role: 'user', parts }] });
+      textOut = result.response.text();
+      sourceOut =
+        result.response.inferenceSource === InferenceSource.IN_CLOUD
+          ? 'in_cloud_fallback'
+          : 'on_device';
+      usedFirebase = true;
+    } catch (err) {
+      if (!(err instanceof CloudCredentialsRequiredError)) throw err;
     }
-  }
+
+    if (!usedFirebase) {
+      const directLM = getBrowserLanguageModel();
+      if (!directLM) throw new CloudCredentialsRequiredError();
+      const session = await directLM.create({
+        initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
+      });
+      try {
+        const userContent: Array<{ type: string; value: unknown }> = [];
+        if (boundedText) userContent.push({ type: 'text', value: boundedText });
+        if (input.imageBase64) {
+          const inlineData = normalizeInlineImageData(input.imageBase64, input.mimeType);
+          const blobRes = await fetch(`data:${inlineData.mimeType};base64,${inlineData.data}`);
+          const blob = await blobRes.blob();
+          const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
+          userContent.push({ type: 'image', value: bitmap });
+        }
+        textOut = await session.prompt([{ role: 'user', content: userContent }], {
+          responseConstraint: jsonConstraint,
+        });
+        sourceOut = 'on_device';
+      } finally {
+        session.destroy?.();
+      }
+    }
+
+    return { rawJsonText: textOut, resolvedSource: sourceOut };
+  });
 
   const parsed = JSON.parse(stripJsonCodeFences(rawJsonText)) as Record<string, unknown>;
 

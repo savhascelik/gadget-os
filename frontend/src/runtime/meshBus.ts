@@ -5,6 +5,7 @@ export interface MeshSenderProvenance {
   sourceSlug?: string;
   sourceTitle?: string;
   sourceVersion?: number;
+  targetGadgetId?: string;
 }
 
 export interface MeshEventMeta extends MeshSenderProvenance {
@@ -62,6 +63,7 @@ export class OsMeshBus {
         ...(msg.sourceSlug ? { sourceSlug: msg.sourceSlug } : {}),
         ...(msg.sourceTitle ? { sourceTitle: msg.sourceTitle } : {}),
         ...(typeof msg.sourceVersion === 'number' ? { sourceVersion: msg.sourceVersion } : {}),
+        ...(msg.targetGadgetId ? { targetGadgetId: msg.targetGadgetId } : {}),
       };
       const handlers = this.topicListeners.get(msg.topic);
       if (handlers) {
@@ -94,6 +96,7 @@ export class OsMeshBus {
       ...(typeof senderMeta?.sourceVersion === 'number'
         ? { sourceVersion: senderMeta.sourceVersion }
         : {}),
+      ...(senderMeta?.targetGadgetId ? { targetGadgetId: senderMeta.targetGadgetId } : {}),
     };
     this.dispatchIncoming(envelope);
     this.channel?.postMessage(envelope);

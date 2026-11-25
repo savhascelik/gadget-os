@@ -95,6 +95,8 @@ export interface StoredGadgetSpec {
   nanoTasks: unknown[];
   masterTasks?: unknown[];
   declaredTools?: unknown[];
+  inboxSchema?: unknown[];
+  outboxSchema?: unknown[];
   architectSummary: {
     deterministicJs: string;
     taughtToNano: string;

@@ -73,6 +73,8 @@ export interface GadgetSpec {
   nanoTasks: NanoTaskSpec[];
   masterTasks: MasterTaskSpec[];
   declaredTools: DeclaredToolSpec[];
+  inboxSchema?: GadgetSchemaField[];
+  outboxSchema?: GadgetSchemaField[];
   architectSummary: ArchitectSummary;
   htmlCode: string;
 }

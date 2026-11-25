@@ -95,6 +95,21 @@ export const actionBoardGadget: GadgetSpec = {
       `,
     },
   ],
+  inboxSchema: [
+    { name: 'task', type: 'string', description: 'Actionable task title to add to the Kanban board', required: true },
+    { name: 'owner', type: 'string', description: 'Assigned person or team', required: false },
+    {
+      name: 'priority',
+      type: 'string',
+      description: 'Task priority level',
+      required: false,
+      enumValues: ['HIGH', 'MEDIUM', 'LOW'],
+    },
+  ],
+  outboxSchema: [
+    { name: 'task', type: 'string', description: 'Action item summary', required: true },
+    { name: 'status', type: 'string', description: 'Kanban status column', required: true },
+  ],
   architectSummary: {
     deterministicJs:
       'Persistent 3-column Kanban state (window.os.storage), cross-tab BroadcastChannel listener (action.item_created), and OS tool endpoints.',
@@ -438,6 +453,20 @@ export const actionBoardGadget: GadgetSpec = {
       showNotice(err && err.message ? err.message : String(err), true);
     } finally {
       btnExtract.disabled = false;
+    }
+  });
+
+  window.os.inbox.onReceive(async function(payload, meta) {
+    const added = await upsertItem({
+      id: payload && payload.id,
+      task: payload && payload.task,
+      owner: (payload && payload.owner) || 'Unassigned',
+      priority: (payload && payload.priority) || 'MEDIUM',
+      status: (payload && payload.status) || 'todo',
+      sourceGadget: (meta && meta.sourceTitle) || (payload && payload.sourceGadget) || 'Inbox'
+    });
+    if (added) {
+      showNotice('Inbox Delivery: Added "' + added.task + '" from ' + added.sourceGadget, false);
     }
   });
 

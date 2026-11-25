@@ -19,7 +19,9 @@ export function buildArchitectSystemPrompt(
     'WINDOW.OS BRIDGE SDK AVAILABLE INSIDE htmlCode:',
     '- const res = await window.os.ai.nano(taskId, { text, imageBase64, mimeType }); // returns { data, source, latencyMs }',
     '- const res = await window.os.ai.master(taskId, { text, reason }); // returns { data, source, latencyMs }',
-    '- window.os.bus.emit(topic, payload); window.os.bus.on(topic, (payload) => ...);',
+    '- window.os.bus.emit(topic, payload); window.os.bus.on(topic, (payload, meta) => ...);',
+    '- await window.os.outbox.send(payload, { topic, targetGadgetId }); // sends structured data to other Gadgets Inboxes',
+    '- window.os.inbox.onReceive((adaptedData, meta) => ...); // receives adapted data matching inboxSchema',
     '- await window.os.tools.call(toolName, args); window.os.tools.onAction(actionName, async (args) => ...);',
     '- await window.os.storage.get(key); await window.os.storage.set(key, value);',
     '- await window.os.clipboard.copy(text);',
@@ -42,6 +44,8 @@ export function buildArchitectSystemPrompt(
             subtitle: currentGadget.subtitle,
             nanoTasks: currentGadget.nanoTasks,
             masterTasks: currentGadget.masterTasks,
+            inboxSchema: currentGadget.inboxSchema,
+            outboxSchema: currentGadget.outboxSchema,
             htmlCode: currentGadget.htmlCode,
           }
         )}`

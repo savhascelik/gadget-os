@@ -1,18 +1,22 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Cpu } from 'lucide-react';
 import type { DesktopGadgetRecord, WindowLayoutState } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
 import {
   GadgetSandboxHost,
+  type GadgetSandboxHandle,
   type GadgetSandboxHostProps,
+  type MeshEventMeta,
   type OsMeshBus,
   type SandboxActivityState,
   type ToolRegistry,
 } from '../runtime';
+import { useGadgetInbox } from './hooks/useGadgetInbox';
 import { useWindowDragResize } from './hooks/useWindowDragResize';
 import { InspectBrainDrawer } from './InspectBrainDrawer';
 import { ShareBanner, type ShareBannerInfo } from './window/ShareBanner';
+import { WindowInboxDrawer } from './window/WindowInboxDrawer';
 import { WindowTitleBar } from './window/WindowTitleBar';
 
 export interface GadgetWindowProps {
@@ -38,6 +42,7 @@ export interface GadgetWindowProps {
   onTelemetryActivity?: (gadgetId: string, activity: SandboxActivityState) => void;
   onNavigateSharedPreview?: (slug: string) => void;
   onOpenStandalonePwa?: (slug: string) => void;
+  onInboxDelivered?: (adaptedPayload: Record<string, unknown>, inboxMeta: MeshEventMeta) => void;
   nanoExecutor?: GadgetSandboxHostProps['nanoExecutor'];
   masterExecutor?: GadgetSandboxHostProps['masterExecutor'];
 }
@@ -63,11 +68,14 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
   onTelemetryActivity,
   onNavigateSharedPreview,
   onOpenStandalonePwa,
+  onInboxDelivered,
   nanoExecutor,
   masterExecutor,
 }) => {
   const isLight = theme === 'light';
+  const sandboxRef = useRef<GadgetSandboxHandle | null>(null);
   const [brainOpen, setBrainOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
   const [shareInfo, setShareInfo] = useState<ShareBannerInfo | null>(null);
@@ -80,6 +88,19 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
     onUpdateWindow,
   });
 
+  const handleDeliverToSandbox = useCallback((adaptedData: Record<string, unknown>, meta: MeshEventMeta) => {
+    sandboxRef.current?.deliverInboxPayload(adaptedData, meta);
+  }, []);
+
+  const inbox = useGadgetInbox({
+    record,
+    meshBus,
+    cfg,
+    pinnedBusSourceGadgetId,
+    onDeliverToSandbox: handleDeliverToSandbox,
+    nanoExecutor,
+  });
+
   const handleActivity = useCallback(
     (next: SandboxActivityState) => {
       setActivity(next);
@@ -89,34 +110,24 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
   );
 
   const handleOpenPwa = () => {
-    if (onOpenStandalonePwa) {
-      onOpenStandalonePwa(record.slug);
-      return;
-    }
-    const url = `${window.location.origin}/app/${encodeURIComponent(record.slug)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    if (onOpenStandalonePwa) return onOpenStandalonePwa(record.slug);
+    window.open(`${window.location.origin}/app/${encodeURIComponent(record.slug)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handlePopOut = () => {
-    const url = `${window.location.origin}/?window=${encodeURIComponent(record.slug)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(`${window.location.origin}/?window=${encodeURIComponent(record.slug)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleShare = async () => {
-    if (onOpenPublishShareModal) {
-      onOpenPublishShareModal(record);
-      return;
-    }
+    if (onOpenPublishShareModal) return onOpenPublishShareModal(record);
     const res = await onShareGadget(record);
     const origin = window.location.origin;
     const fullUrl = `${origin}/g/${res.shareSlug}`;
     const queryUrl = `${origin}/?shared=${res.shareSlug}`;
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(fullUrl);
-      } catch {
-        // Ignore clipboard restriction in headless test browsers
-      }
+    try {
+      await navigator?.clipboard?.writeText?.(fullUrl);
+    } catch {
+      // Ignore clipboard restriction in headless test browsers
     }
     setShareInfo({ shareSlug: res.shareSlug, fullUrl, queryUrl, copied: true });
   };
@@ -177,6 +188,10 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
         activity={activity}
         brainOpen={brainOpen}
         onToggleBrain={() => setBrainOpen((prev) => !prev)}
+        inboxOpen={inboxOpen}
+        inboxUnreadCount={inbox.pendingCount}
+        inboxAdaptingCount={inbox.adaptingCount}
+        onToggleInbox={() => setInboxOpen((prev) => !prev)}
         onPointerDown={handleTitleBarPointerDown}
         onSelectBusSource={(src) => onChangePinnedBusSource?.(record.id, src)}
         onOpenPwa={handleOpenPwa}
@@ -194,6 +209,24 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
         />
       )}
 
+      {inboxOpen && (
+        <WindowInboxDrawer
+          record={record}
+          installedGadgets={installedGadgets}
+          theme={theme}
+          items={inbox.items}
+          effectiveSchema={inbox.effectiveSchema}
+          autoProcess={inbox.autoProcess}
+          pendingCount={inbox.pendingCount}
+          onToggleAutoProcess={inbox.setAutoProcess}
+          onAcceptItem={inbox.acceptItem}
+          onAcceptAll={inbox.acceptAll}
+          onDismissItem={inbox.dismissItem}
+          onClearResolved={inbox.clearResolved}
+          onSendOutbox={inbox.sendOutboxMessage}
+        />
+      )}
+
       {brainOpen && (
         <InspectBrainDrawer
           gadget={spec}
@@ -203,20 +236,21 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           theme={theme}
           onRefine={handleRefine}
           isRefining={isRefining}
-          onActivateVersion={
-            onActivateVersion ? (ver) => onActivateVersion(record, ver) : undefined
-          }
+          onActivateVersion={onActivateVersion ? (ver) => onActivateVersion(record, ver) : undefined}
           onForkGadget={onForkGadget ? () => onForkGadget(record) : undefined}
         />
       )}
 
       <div className="relative min-h-0 flex-1">
         <GadgetSandboxHost
+          ref={sandboxRef}
           gadget={spec}
           theme={theme}
           meshBus={meshBus}
           toolRegistry={toolRegistry}
           pinnedBusSourceGadgetId={pinnedBusSourceGadgetId}
+          interceptCrossGadgetBusToInbox
+          onInboxDelivered={onInboxDelivered}
           onActivityChange={handleActivity}
           isAutoHealing={isRefining}
           onAutoHealRuntimeError={(errMsg) =>
@@ -235,19 +269,12 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           onPointerDown={handleResizePointerDown}
           title="Resize window"
           className={`absolute bottom-0 right-0 z-20 flex h-4 w-4 cursor-nwse-resize items-end justify-end p-0.5 ${
-            isLight
-              ? 'text-slate-400 hover:text-slate-700'
-              : 'text-zinc-500 hover:text-zinc-300'
+            isLight ? 'text-slate-400 hover:text-slate-700' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
           <Cpu size={8} className="opacity-0" />
           <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
-            <path
-              d="M7 1L1 7M7 4.5L4.5 7"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
+            <path d="M7 1L1 7M7 4.5L4.5 7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
           </svg>
         </div>
       )}

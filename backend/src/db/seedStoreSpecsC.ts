@@ -32,6 +32,11 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
       ],
       masterTasks: [],
       declaredTools: [],
+      outboxSchema: [
+        { name: 'label', type: 'string', description: 'Detected region header', required: true },
+        { name: 'text', type: 'string', description: 'Transcribed region OCR text', required: true },
+        { name: 'total', type: 'number', description: 'Numeric total if present', required: true },
+      ],
       architectSummary: {
         deterministicJs:
           'HTML5 2D canvas pointer drag-crop math, live pixel dimensions, offscreen JPEG encoder, and os.bus broadcast.',
@@ -122,7 +127,7 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
     outEl.textContent = (d.regionLabel ? '[' + d.regionLabel + '] ' : '') + (d.transcribedText || '') + (d.detectedAmount ? ' ($' + d.detectedAmount + ')' : '');
     statusEl.className = 'os-badge os-badge-local os-mono';
     statusEl.textContent = (res.source === 'on_device' ? 'Local Nano ($0.00)' : 'Hybrid Cloud') + ' · ' + res.latencyMs + 'ms';
-    window.os.bus.emit('ocr.extracted', { label: d.regionLabel || 'crop', text: d.transcribedText || '', total: Number(d.detectedAmount || 0) });
+    window.os.outbox.send({ label: d.regionLabel || 'crop', text: d.transcribedText || '', total: Number(d.detectedAmount || 0) }, { topic: 'ocr.extracted' });
   });
   redraw();
 })();
@@ -167,6 +172,10 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
         },
       ],
       declaredTools: [],
+      inboxSchema: [
+        { name: 'title', type: 'string', description: 'Quoted deliverable or scope item title', required: true },
+        { name: 'amount', type: 'number', description: 'Quoted change-order amount in USD', required: true },
+      ],
       architectSummary: {
         deterministicJs: 'Live os.bus quote.ready listener, itemized subtotal, discount %, and tax % arithmetic.',
         taughtToNano: 'Instant $0.00 polite client reply email synthesis on local 3B Gemini Nano.',
@@ -214,14 +223,16 @@ Audit Webhook Export | 260</textarea>
   document.getElementById('sampleCoBtn').addEventListener('click', function(){
     itemsBox.value = 'Multi-Region Failover Setup | 620\\nSOC2 Evidence Export | 310'; recalc();
   });
-  window.os.bus.on('quote.ready', function(payload, meta){
-    if (payload && payload.amount) {
-      itemsBox.value = (payload.title || 'Mesh Quote Item') + ' | ' + Number(payload.amount);
+  function applyIncomingQuote(payload, meta){
+    if (payload && payload.amount !== undefined) {
+      itemsBox.value = (payload.title || 'Inbox Quote Item') + ' | ' + Number(payload.amount);
       busBadge.className = 'os-badge os-badge-local os-mono';
-      busBadge.textContent = 'Synced from ' + ((meta && meta.sourceSlug) || 'os.bus');
+      busBadge.textContent = 'Synced from ' + ((meta && meta.sourceSlug) || 'Inbox');
       recalc();
     }
-  });
+  }
+  window.os.inbox.onReceive(applyIncomingQuote);
+  window.os.bus.on('quote.ready', applyIncomingQuote);
   document.getElementById('replyBtn').addEventListener('click', async function(){
     const res = await window.os.ai.nano('draft_client_reply', { text: itemsBox.value + '\\nNet Total: $' + currentNet.toFixed(2) });
     const d = (res && res.data) || {};
