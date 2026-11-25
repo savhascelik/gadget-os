@@ -10,6 +10,7 @@ export const STRICT_GADGET_CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob: mediastream:; font-src data:; worker-src blob:; connect-src 'none'";
 
 export type GadgetRpcMethod =
+  | 'sandbox.ready'
   | 'ai.nano'
   | 'ai.master'
   | 'bus.emit'
@@ -36,12 +37,14 @@ export interface GadgetRpcResponse {
   instanceNonce: string;
   requestId?: string;
   eventType?:
+    | 'sandbox_mount_html'
     | 'rpc_response'
     | 'bus_event'
     | 'inbox_deliver'
     | 'storage_sync'
     | 'tool_action'
     | 'theme_sync';
+  html?: string;
   ok?: boolean;
   result?: unknown;
   error?: string;

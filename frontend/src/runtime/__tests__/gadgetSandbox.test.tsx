@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GadgetSpec } from '../../ai/gadgetSpec';
 import {
+  buildIsolatedGadgetSandboxUrl,
   buildSandboxedGadgetSrcDoc,
   dispatchGadgetRpcCall,
   GADGET_UI_CSS,
@@ -9,6 +10,7 @@ import {
   OsMeshBus,
   parseSharedGadgetRoute,
   parseWindowPopoutRoute,
+  resolveIsolatedSandboxOrigin,
   RPC_BRIDGE_CHANNEL,
   STRICT_GADGET_CSP,
   ToolRegistry,
@@ -447,6 +449,114 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
     const [r1, r2] = await Promise.all([p1, p2, pFrame2, pFrame3]);
     expect(r1).toEqual(r2);
 
+    meshBus.close();
+  });
+
+  it('resolves Dedicated Cross-Origin Sandbox URLs (localhost <-> 127.0.0.1 / sandbox.<domain>), rejects same-origin misconfigurations, and mounts HTML on sandbox.ready', async () => {
+    // 1. Local dev automatic cross-origin pairing: localhost:5175 -> 127.0.0.1:8787
+    expect(
+      resolveIsolatedSandboxOrigin({
+        hostOrigin: 'http://localhost:5175',
+        hostHostname: 'localhost',
+        hostProtocol: 'http:',
+        userAgent: 'Mozilla/5.0 Chrome/142.0',
+        isOnline: true,
+      })
+    ).toBe('http://127.0.0.1:8787');
+
+    // 2. Reverse loopback pairing: 127.0.0.1:5175 -> localhost:8787
+    expect(
+      resolveIsolatedSandboxOrigin({
+        hostOrigin: 'http://127.0.0.1:5175',
+        hostHostname: '127.0.0.1',
+        hostProtocol: 'http:',
+        userAgent: 'Mozilla/5.0 Chrome/142.0',
+        isOnline: true,
+      })
+    ).toBe('http://localhost:8787');
+
+    // 3. CRITICAL SECURITY INVARIANT: Rejects same-origin VITE_SANDBOX_ORIGIN so allow-same-origin is NEVER granted on host origin!
+    expect(
+      resolveIsolatedSandboxOrigin({
+        configuredSandboxOrigin: 'https://gadget-os.web.app',
+        hostOrigin: 'https://gadget-os.web.app',
+        hostHostname: 'gadget-os.web.app',
+        hostProtocol: 'https:',
+        userAgent: 'Mozilla/5.0 Chrome/142.0',
+        isOnline: true,
+      })
+    ).toBeNull();
+
+    // 4. Accepts distinct production sandbox subdomain
+    const prodSandbox = resolveIsolatedSandboxOrigin({
+      configuredSandboxOrigin: 'https://sandbox.gadget-os.web.app',
+      hostOrigin: 'https://gadget-os.web.app',
+      hostHostname: 'gadget-os.web.app',
+      hostProtocol: 'https:',
+      userAgent: 'Mozilla/5.0 Chrome/142.0',
+      isOnline: true,
+    });
+    expect(prodSandbox).toBe('https://sandbox.gadget-os.web.app');
+    expect(
+      buildIsolatedGadgetSandboxUrl(prodSandbox!, 'gad_receipt_splitter', 2, 'nonce_iso_1', 'dark')
+    ).toBe(
+      'https://sandbox.gadget-os.web.app/sandbox/gadgets/gad_receipt_splitter?v=2&nonce=nonce_iso_1&theme=dark'
+    );
+
+    // 5. Mounts GadgetSandboxHost in isolated-origin mode and delivers full CSP-locked HTML on sandbox.ready handshake
+    const meshBus = new OsMeshBus('isolated_origin_test');
+    const registry = new ToolRegistry();
+
+    render(
+      <GadgetSandboxHost
+        gadget={SAMPLE_GADGET}
+        sandboxOrigin="http://127.0.0.1:8787"
+        instanceNonce="nonce_iso_boot_1"
+        meshBus={meshBus}
+        toolRegistry={registry}
+      />
+    );
+
+    const iframe = screen.getByTitle('Note Action Extractor') as HTMLIFrameElement;
+    expect(iframe.getAttribute('data-sandbox-mode')).toBe('isolated-origin');
+    expect(iframe.getAttribute('src')).toBe(
+      'http://127.0.0.1:8787/sandbox/gadgets/gad_test_1?v=1&nonce=nonce_iso_boot_1&theme=dark'
+    );
+    expect(iframe.getAttribute('sandbox')).toBe(
+      'allow-scripts allow-same-origin allow-downloads allow-modals'
+    );
+    expect(iframe.getAttribute('srcdoc')).toBeNull();
+
+    const postSpy = vi.spyOn(iframe.contentWindow!, 'postMessage');
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: {
+            __osBridge: RPC_BRIDGE_CHANNEL,
+            direction: 'gadget_to_host',
+            instanceNonce: 'nonce_iso_boot_1',
+            gadgetId: SAMPLE_GADGET.id,
+            requestId: 'boot_1',
+            method: 'sandbox.ready',
+            params: {},
+          },
+        })
+      );
+    });
+
+    expect(postSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        __osBridge: RPC_BRIDGE_CHANNEL,
+        direction: 'host_to_gadget',
+        instanceNonce: 'nonce_iso_boot_1',
+        eventType: 'sandbox_mount_html',
+        html: expect.stringContaining(STRICT_GADGET_CSP),
+      }),
+      'http://127.0.0.1:8787'
+    );
+
+    postSpy.mockRestore();
     meshBus.close();
   });
 });

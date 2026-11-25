@@ -17,6 +17,7 @@ import { createGadgetsRoutes } from './routes/gadgets.js';
 import { createMeRoutes } from './routes/me.js';
 import { createMediaRoutes } from './routes/media.js';
 import { createPwaRoutes } from './routes/pwa.js';
+import { createSandboxHostRoutes } from './routes/sandboxHost.js';
 import { createStoreRoutes } from './routes/store.js';
 import { createTelemetryRoutes } from './routes/telemetry.js';
 
@@ -36,6 +37,7 @@ export function createApp(
 
   app.use('/api/*', createIpBlockGuard(db));
   app.use('/admin/*', createIpBlockGuard(db));
+  app.use('/sandbox/*', createIpBlockGuard(db));
 
   app.use(
     '/api/*',
@@ -99,6 +101,7 @@ export function createApp(
   app.route('/api/v1/admin', adminApiRouter);
 
   app.route('/admin', createAdminWebRoutes(db, cfg));
+  app.route('/sandbox', createSandboxHostRoutes());
 
   return { app, db, cfg };
 }

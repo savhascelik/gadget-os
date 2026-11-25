@@ -1,31 +1,19 @@
 import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
+  forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 } from 'react';
 import type { GadgetSpec, InferenceExecutionResult, MasterTaskInput, NanoTaskInput } from '../ai/gadgetSpec';
-import type { OsThemeMode } from '../config/env';
+import { env, type OsThemeMode } from '../config/env';
 import { useNetworkOnlineStatus } from '../config/useNetworkOnlineStatus';
-import {
-  buildSandboxedGadgetSrcDoc,
-  RPC_BRIDGE_CHANNEL,
-  type GadgetRpcResponse,
-} from './iframeDocument';
+import { buildSandboxedGadgetSrcDoc, RPC_BRIDGE_CHANNEL, type GadgetRpcResponse } from './iframeDocument';
 import { globalMeshBus, type MeshEventMeta, type OsMeshBus } from './meshBus';
 import { type ProducedGadgetOutput, type SandboxActivityState } from './rpcDispatcher';
 import { SandboxErrorBoundary } from './SandboxErrorBoundary';
+import { buildIsolatedGadgetSandboxUrl, resolveIsolatedSandboxOrigin } from './sandboxOrigin';
 import { SandboxRuntimeFaultBanner } from './SandboxRuntimeFaultBanner';
 import { globalToolRegistry, type ToolRegistry } from './toolRegistry';
 import { useSandboxRpcBridge } from './useSandboxRpcBridge';
 
-export {
-  dispatchGadgetRpcCall,
-  type ProducedGadgetOutput,
-  type SandboxActivityState,
-} from './rpcDispatcher';
+export { dispatchGadgetRpcCall, type ProducedGadgetOutput, type SandboxActivityState } from './rpcDispatcher';
 
 export interface GadgetSandboxHandle {
   deliverInboxPayload: (adaptedPayload: Record<string, unknown>, inboxMeta: MeshEventMeta) => void;
@@ -35,6 +23,7 @@ export interface GadgetSandboxHostProps {
   gadget: GadgetSpec;
   theme?: OsThemeMode;
   className?: string;
+  sandboxOrigin?: string;
   meshBus?: OsMeshBus;
   toolRegistry?: ToolRegistry;
   instanceNonce?: string;
@@ -56,6 +45,7 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
       gadget,
       theme = 'dark',
       className,
+      sandboxOrigin: explicitSandboxOrigin,
       meshBus = globalMeshBus,
       toolRegistry = globalToolRegistry,
       instanceNonce: explicitNonce,
@@ -77,6 +67,8 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
     const [reloadSeed, setReloadSeed] = useState(0);
     const [runtimeBanner, setRuntimeBanner] = useState<string | null>(null);
     const [healingInternal, setHealingInternal] = useState(false);
+    const [originFallback, setOriginFallback] = useState(false);
+    const bootConfirmedNonceRef = useRef<string | null>(null);
 
     const mountSaltRef = useRef<string | null>(null);
     if (mountSaltRef.current === null) mountSaltRef.current = crypto.randomUUID().slice(0, 8);
@@ -95,6 +87,62 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
       () => buildSandboxedGadgetSrcDoc(gadget, instanceNonce, initialThemeRef.current.theme),
       [gadget, instanceNonce]
     );
+
+    const isolatedOrigin = useMemo(
+      () =>
+        originFallback
+          ? null
+          : resolveIsolatedSandboxOrigin({
+              configuredSandboxOrigin: explicitSandboxOrigin ?? env.sandboxOrigin,
+              isOnline,
+            }),
+      [explicitSandboxOrigin, isOnline, originFallback]
+    );
+
+    const isolatedUrl = useMemo(
+      () =>
+        isolatedOrigin
+          ? buildIsolatedGadgetSandboxUrl(
+              isolatedOrigin,
+              gadget.id,
+              gadget.version,
+              instanceNonce,
+              initialThemeRef.current.theme
+            )
+          : null,
+      [gadget.id, gadget.version, instanceNonce, isolatedOrigin]
+    );
+
+    const pushMountHtml = useCallback(
+      (targetWin?: WindowProxy | null) => {
+        if (!isolatedOrigin) return;
+        const win = targetWin ?? iframeRef.current?.contentWindow;
+        win?.postMessage(
+          {
+            __osBridge: RPC_BRIDGE_CHANNEL,
+            direction: 'host_to_gadget',
+            instanceNonce,
+            eventType: 'sandbox_mount_html',
+            html: srcDoc,
+          } satisfies GadgetRpcResponse,
+          isolatedOrigin
+        );
+      },
+      [instanceNonce, isolatedOrigin, srcDoc]
+    );
+
+    useEffect(() => {
+      setOriginFallback(false);
+    }, [gadget.id, gadget.version, reloadSeed, isOnline]);
+
+    useEffect(() => {
+      if (!isolatedUrl) return undefined;
+      const expectedNonce = instanceNonce;
+      const timer = setTimeout(() => {
+        if (bootConfirmedNonceRef.current !== expectedNonce) setOriginFallback(true);
+      }, 3000);
+      return () => clearTimeout(timer);
+    }, [instanceNonce, isolatedUrl]);
 
     useEffect(() => {
       setRuntimeBanner(null);
@@ -175,6 +223,10 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
       onOutputProduced,
       onRuntimeError,
       onShowRuntimeBanner: setRuntimeBanner,
+      onSandboxBootReady: (win) => {
+        bootConfirmedNonceRef.current = instanceNonce;
+        pushMountHtml(win);
+      },
       nanoExecutor,
       masterExecutor,
     });
@@ -215,13 +267,20 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
             />
           )}
           <iframe
-            key={`${gadget.id}-${gadget.version}-${reloadSeed}`}
+            key={`${gadget.id}-${gadget.version}-${reloadSeed}-${isolatedUrl ? 'iso' : 'doc'}`}
             ref={iframeRef}
             title={gadget.title}
             data-theme={theme}
-            sandbox="allow-scripts allow-downloads"
+            data-sandbox-mode={isolatedUrl ? 'isolated-origin' : 'srcdoc'}
+            sandbox={
+              isolatedUrl
+                ? 'allow-scripts allow-same-origin allow-downloads allow-modals'
+                : 'allow-scripts allow-downloads'
+            }
             allow="display-capture *; camera *; microphone *; clipboard-write *; fullscreen *"
-            srcDoc={srcDoc}
+            src={isolatedUrl ?? undefined}
+            srcDoc={isolatedUrl ? undefined : srcDoc}
+            onLoad={isolatedUrl ? () => pushMountHtml() : undefined}
             className={resolvedIframeClass}
           />
         </div>

@@ -7,6 +7,7 @@ export interface FrontendEnv {
   defaultLocale: string;
   defaultTheme: OsThemeMode;
   apiBaseUrl: string;
+  sandboxOrigin: string;
   firebase: {
     apiKey: string;
     authDomain: string;
@@ -76,6 +77,7 @@ export function parseFrontendEnv(raw: Record<string, string | boolean | undefine
     defaultLocale: str('VITE_DEFAULT_LOCALE', 'en'),
     defaultTheme,
     apiBaseUrl: str('VITE_API_BASE_URL', '/api/v1').replace(/\/+$/, ''),
+    sandboxOrigin: str('VITE_SANDBOX_ORIGIN', '').replace(/\/+$/, ''),
     firebase: {
       apiKey: str('VITE_FIREBASE_API_KEY', ''),
       authDomain: str('VITE_FIREBASE_AUTH_DOMAIN', ''),

@@ -28,6 +28,7 @@ export interface UseSandboxRpcBridgeParams {
   onOutputProduced?: (output: ProducedGadgetOutput) => void;
   onRuntimeError?: (message: string) => void;
   onShowRuntimeBanner: (message: string) => void;
+  onSandboxBootReady?: (target: WindowProxy | null) => void;
   nanoExecutor?: (g: GadgetSpec, taskId: string, input: NanoTaskInput) => Promise<InferenceExecutionResult>;
   masterExecutor?: (g: GadgetSpec, taskId: string, input: MasterTaskInput) => Promise<InferenceExecutionResult>;
 }
@@ -42,6 +43,7 @@ export function useSandboxRpcBridge({
   onOutputProduced,
   onRuntimeError,
   onShowRuntimeBanner,
+  onSandboxBootReady,
   nanoExecutor,
   masterExecutor,
 }: UseSandboxRpcBridgeParams): void {
@@ -53,6 +55,7 @@ export function useSandboxRpcBridge({
     onOutputProduced,
     onRuntimeError,
     onShowRuntimeBanner,
+    onSandboxBootReady,
     nanoExecutor,
     masterExecutor,
   };
@@ -125,6 +128,11 @@ export function useSandboxRpcBridge({
 
       const expectedSource = iframeRef.current?.contentWindow;
       if (expectedSource && event.source && event.source !== expectedSource) return;
+
+      if (data.method === 'sandbox.ready') {
+        currentDeps.onSandboxBootReady?.((event.source as WindowProxy | null) ?? expectedSource ?? null);
+        return;
+      }
 
       if (data.method === 'tools.call' && data.params?.__toolActionReply === true) {
         const pending = pendingToolActions.current.get(data.requestId);

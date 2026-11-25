@@ -6,4 +6,5 @@ export * from './iframeDocument';
 export * from './inboxAdapter';
 export * from './rpcDispatcher';
 export * from './SandboxErrorBoundary';
+export * from './sandboxOrigin';
 export * from './GadgetSandboxHost';
