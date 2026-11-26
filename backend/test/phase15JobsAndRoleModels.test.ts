@@ -153,6 +153,55 @@ describe('Phase 15 — Backend Role-Assigned Models & Asynchronous Cloud AI Job 
     expect(nextBody.assignedModelId).toBe('gemini-3.9-flash-next');
     expect(nextBody.usage.creditsCharged).toBeCloseTo(2.0, 4);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('models/gemini-3.9-flash-next:generateContent');
+
+    // 4. T-65 & T-66: Sums thoughtsTokenCount into billed output tokens AND rejects >120k-char cloud prompt abuse (413)
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"title":"Deep Thought App"}' }] } }],
+          usageMetadata: {
+            promptTokenCount: 1000,
+            candidatesTokenCount: 1000,
+            thoughtsTokenCount: 2000,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const thoughtRes = await app.request('/api/v1/ai/cloud', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${alice.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        taskType: 'compile_gadget',
+        prompt: 'Build a deep reasoning studio',
+      }),
+    });
+    expect(thoughtRes.status).toBe(200);
+    const thoughtBody = await thoughtRes.json();
+    // gemini-3.9-flash-next: 1k in * 0.5 + (1k out + 2k thoughts = 3k out) * 1.5 = 0.5 + 4.5 = 5.0 credits
+    expect(thoughtBody.usage.completionTokens).toBe(3000);
+    expect(thoughtBody.usage.creditsCharged).toBeCloseTo(5.0, 4);
+
+    fetchMock.mockClear();
+    const hugeRes = await app.request('/api/v1/ai/jobs', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${alice.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        taskType: 'compile_gadget',
+        prompt: 'X'.repeat(120_005),
+      }),
+    });
+    expect(hugeRes.status).toBe(413);
+    expect((await hugeRes.json()).code).toBe('PROMPT_TOO_LARGE');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('enqueues async cloud jobs in <15ms (202 Accepted), tracks live running -> succeeded state, and enforces strict per-user job ownership', async () => {

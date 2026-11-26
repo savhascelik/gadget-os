@@ -201,15 +201,23 @@ export async function callServerGeminiGenerateContent(
   if (!res.ok) return { ok: false, status: res.status };
   const json = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    usageMetadata?: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+      thoughtsTokenCount?: number;
+    };
   };
 
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   const promptTokens =
     json.usageMetadata?.promptTokenCount ??
     Math.max(1, Math.ceil(((systemInstruction?.length ?? 0) + prompt.length) / 4));
-  const completionTokens =
-    json.usageMetadata?.candidatesTokenCount ?? Math.max(1, Math.ceil(text.length / 4));
+  const hasOutMeta =
+    typeof json.usageMetadata?.candidatesTokenCount === 'number' ||
+    typeof json.usageMetadata?.thoughtsTokenCount === 'number';
+  const completionTokens = hasOutMeta
+    ? (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0)
+    : Math.max(1, Math.ceil(text.length / 4));
 
   return { ok: true, data: { text, modelUsed: targetModel, promptTokens, completionTokens } };
 }
@@ -257,15 +265,23 @@ export async function callFirebaseAiLogicGenerateContent(
   if (!res.ok) return { ok: false, status: res.status };
   const json = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    usageMetadata?: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+      thoughtsTokenCount?: number;
+    };
   };
 
   const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   const promptTokens =
     json.usageMetadata?.promptTokenCount ??
     Math.max(1, Math.ceil(((systemInstruction?.length ?? 0) + prompt.length) / 4));
-  const completionTokens =
-    json.usageMetadata?.candidatesTokenCount ?? Math.max(1, Math.ceil(text.length / 4));
+  const hasOutMeta =
+    typeof json.usageMetadata?.candidatesTokenCount === 'number' ||
+    typeof json.usageMetadata?.thoughtsTokenCount === 'number';
+  const completionTokens = hasOutMeta
+    ? (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0)
+    : Math.max(1, Math.ceil(text.length / 4));
 
   return { ok: true, data: { text, modelUsed: targetModel, promptTokens, completionTokens } };
 }

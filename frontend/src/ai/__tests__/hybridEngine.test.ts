@@ -486,6 +486,76 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
         { cfg: parseFrontendEnv({ VITE_APP_NAME: 'PureBridgeOS' }) }
       );
       expect(adHocRes.data.text).toBe('Serbest metin ozeti tamamlandi.');
+
+      // 5. T-67: Custom runtime responseSchema in runAdHocNanoPrompt is injected into cloud fallback systemInstruction!
+      delete (globalThis as Record<string, unknown>).LanguageModel;
+      localStorage.setItem('gadgetos:auth_token:v1', 'gos_test_vip_schema_fallback');
+      localStorage.setItem(
+        'gadgetos:offline_user:v1',
+        JSON.stringify({
+          id: 'usr_judge_schema',
+          username: null,
+          role: 'judge',
+          email: null,
+          displayName: 'Judge VIP',
+          createdAt: new Date().toISOString(),
+        })
+      );
+      const cloudFallbackSpy = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              jobId: 'job_custom_schema_1',
+              status: 'succeeded',
+              assignedModelId: 'gemini-3.5-flash-lite',
+              stageMessage: 'Completed',
+              result: {
+                text: JSON.stringify({ author: 'Zeynep', score: 98 }),
+                modelUsed: 'gemini-3.5-flash-lite',
+                usage: {
+                  promptTokens: 30,
+                  completionTokens: 15,
+                  creditsCharged: 0.5,
+                  walletAfter: {
+                    userId: 'usr_judge_schema',
+                    bonusCredits: 999.5,
+                    purchasedCredits: 0,
+                    totalBalance: 999.5,
+                    totalEarnedBonus: 1000,
+                    totalPurchased: 0,
+                    totalSpent: 0.5,
+                    updatedAt: new Date().toISOString(),
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      globalThis.fetch = cloudFallbackSpy as unknown as typeof fetch;
+
+      const customSchema = {
+        type: 'object',
+        properties: { author: { type: 'string' }, score: { type: 'number' } },
+        required: ['author', 'score'],
+      };
+      const cloudSchemaRes = await runAdHocNanoPrompt<{ author: string; score: number }>(
+        {
+          systemPrompt: 'Score this comment.',
+          text: 'Zeynep: Super yayin!',
+          responseSchema: customSchema,
+        },
+        { cfg: parseFrontendEnv({ VITE_APP_NAME: 'PureBridgeOS' }) }
+      );
+      expect(cloudSchemaRes.source).toBe('in_cloud_fallback');
+      expect(cloudSchemaRes.data).toEqual({ author: 'Zeynep', score: 98 });
+      const sentCloudPayload = JSON.parse(
+        String((cloudFallbackSpy.mock.calls[0][1] as RequestInit).body)
+      );
+      expect(sentCloudPayload.systemInstruction).toContain(JSON.stringify(customSchema));
+      localStorage.removeItem('gadgetos:auth_token:v1');
+      localStorage.removeItem('gadgetos:offline_user:v1');
     } finally {
       globalThis.fetch = origFetch;
     }

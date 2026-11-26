@@ -38,6 +38,16 @@ export async function executeThreeStageNanoCascade(
     ? [{ type: 'text' }, { type: 'image' }]
     : [{ type: 'text' }];
 
+  const cloudSystemInstruction =
+    jsonConstraint && !firebaseSchema
+      ? [
+          systemPrompt,
+          `Return strictly valid JSON conforming to this JSON Schema:\n${JSON.stringify(jsonConstraint)}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+      : systemPrompt;
+
   const parts: Part[] = [];
   if (rawText) parts.push({ type: 'text', text: rawText });
   if (normalizedImage) parts.push({ type: 'inlineData', inlineData: normalizedImage });
@@ -84,7 +94,7 @@ export async function executeThreeStageNanoCascade(
         },
         inCloudParams: {
           model: cfg.fallbackModel,
-          ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
+          ...(cloudSystemInstruction ? { systemInstruction: cloudSystemInstruction } : {}),
           generationConfig: {
             ...(expectJsonMime ? { responseMimeType: 'application/json' } : {}),
             ...(firebaseSchema ? { responseSchema: firebaseSchema } : {}),
@@ -160,7 +170,7 @@ export async function executeThreeStageNanoCascade(
       try {
         const fallbackRes = await callServerCloudAi({
           taskType: 'nano_fallback',
-          systemInstruction: systemPrompt,
+          systemInstruction: cloudSystemInstruction,
           prompt: rawText || 'Analyze the attached image.',
           responseJsonSchema: firebaseSchema
             ? (JSON.parse(JSON.stringify(firebaseSchema)) as Record<string, unknown>)

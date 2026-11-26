@@ -62,7 +62,7 @@ export function prepareCloudAiExecution(
   body: RawCloudAiBody
 ):
   | { ok: true; prepared: PreparedCloudExecution }
-  | { ok: false; status: 400 | 402 | 403 | 429 | 503; payload: Record<string, unknown> } {
+  | { ok: false; status: 400 | 402 | 403 | 413 | 429 | 503; payload: Record<string, unknown> } {
   const taskType = body.taskType ?? 'compile_gadget';
   if (!ALLOWED_TASK_TYPES.has(taskType)) {
     return { ok: false, status: 400, payload: { error: 'Unsupported taskType.' } };
@@ -70,6 +70,18 @@ export function prepareCloudAiExecution(
 
   const inlineImage = sanitizeUpstreamInlineImage(body.inlineImage);
   const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  const rawSystem = typeof body.systemInstruction === 'string' ? body.systemInstruction : '';
+  if (rawPrompt.length > 120_000 || rawSystem.length > 80_000) {
+    return {
+      ok: false,
+      status: 413,
+      payload: {
+        error: 'Cloud AI prompt payload exceeds maximum server size (120,000 chars). Local Gemini Nano remains unrestricted.',
+        code: 'PROMPT_TOO_LARGE',
+      },
+    };
+  }
+
   const prompt = rawPrompt || (inlineImage ? 'Analyze the attached image.' : '');
   if (!prompt) {
     return { ok: false, status: 400, payload: { error: 'Non-empty prompt or inlineImage is required.' } };
@@ -121,6 +133,12 @@ export function prepareCloudAiExecution(
     };
   }
 
+  const estInputTokens = Math.ceil((prompt.length + rawSystem.length) / 4);
+  const requiredCredits = Math.max(
+    modelRow.min_charge,
+    Number(((estInputTokens / 1000) * modelRow.credits_per_1k_input).toFixed(4))
+  );
+
   const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
   const globalUsage = db.sqlite
     .prepare(
@@ -132,7 +150,7 @@ export function prepareCloudAiExecution(
   const maxDailyCredits = getSettingFloat(db.sqlite, 'max_daily_server_credits', 2000, 1);
   if (
     Number(globalUsage.calls || 0) >= maxDailyCalls ||
-    Number(globalUsage.spent || 0) + modelRow.min_charge > maxDailyCredits + 1e-9
+    Number(globalUsage.spent || 0) + requiredCredits > maxDailyCredits + 1e-9
   ) {
     return {
       ok: false,
@@ -145,7 +163,7 @@ export function prepareCloudAiExecution(
     userId: user.id,
     clientIp,
     permissions,
-    minCharge: modelRow.min_charge,
+    minCharge: requiredCredits,
   });
   if (!velocity.allowed) {
     return {
@@ -156,14 +174,14 @@ export function prepareCloudAiExecution(
   }
 
   const wallet = ensureWallet(db.sqlite, user.id, permissions.initial_bonus_credits);
-  if (wallet.totalBalance + 1e-9 < modelRow.min_charge) {
+  if (wallet.totalBalance + 1e-9 < requiredCredits) {
     return {
       ok: false,
       status: 402,
       payload: {
         error: 'Insufficient credits for cloud AI request.',
         code: 'INSUFFICIENT_CREDITS',
-        required: modelRow.min_charge,
+        required: requiredCredits,
         available: wallet.totalBalance,
       },
     };
