@@ -688,8 +688,17 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
       );
       expect(hostMessages.filter((m) => m.method === 'runtime.error')).toHaveLength(1);
 
-      // 2. window.os.worker.create executes background methods, streams events to UI, and proxies ctx.os.ai.prompt!
+      // 2. window.os.worker.create executes background methods, streams events to UI, proxies ctx.os.ai.prompt, and updates window.os.ai.stats()!
       const os = fakeWin.os as {
+        ai: {
+          stats: () => { localCalls: number; totalCalls: number; estimatedUsdSaved: number };
+          onStats: (cb: (s: { localCalls: number }) => void) => () => void;
+        };
+        ui: {
+          icon: (name: string, size?: number) => string;
+          toast: (msg: string, variant?: string) => void;
+          bindTabs: (root: Element) => { activate: (id: string) => void };
+        };
         worker: {
           create: (spec: Record<string, unknown>) => {
             call: (method: string, payload: unknown, transfer?: unknown[]) => Promise<unknown>;
@@ -698,6 +707,9 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
           };
         };
       };
+
+      const statSnapshots: number[] = [];
+      os.ai.onStats((s) => statSnapshots.push(s.localCalls));
 
       const workerEvents: unknown[] = [];
       const bgWorker = os.worker.create({
@@ -720,7 +732,40 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
 
       expect(workerEvents).toEqual([{ sum: 60 }]);
       expect(workerResult).toEqual({ sum: 60, summary: 'Nano from Worker' });
+      expect(os.ai.stats().localCalls).toBe(1);
+      expect(os.ai.stats().estimatedUsdSaved).toBeGreaterThan(0);
+      expect(statSnapshots).toEqual([1]);
       bgWorker.terminate();
+
+      // 3. Verify Shadcn/Geist CSS components + window.os.ui (icon, bindTabs)
+      for (const cls of [
+        '.os-app-shell',
+        '.os-sidebar',
+        '.os-pipeline',
+        '.os-step',
+        '.os-progress-fill',
+        '.os-skeleton',
+        '.os-switch',
+        '.os-sheet',
+        '.os-kanban',
+        '.os-toast',
+      ]) {
+        expect(GADGET_UI_CSS).toContain(cls);
+      }
+      const svgIcon = os.ui.icon('sparkles', 16);
+      expect(svgIcon).toContain('<svg width="16" height="16"');
+
+      const tabDom = document.createElement('div');
+      tabDom.innerHTML = `
+        <button data-os-tab="feed" class="os-tab active" aria-selected="true">Feed</button>
+        <button data-os-tab="metrics" class="os-tab" aria-selected="false">Metrics</button>
+        <div data-os-panel="feed" class="os-tab-panel">Feed Body</div>
+        <div data-os-panel="metrics" class="os-tab-panel" hidden>Metrics Body</div>
+      `;
+      const tabsCtrl = os.ui.bindTabs(tabDom);
+      tabsCtrl.activate('metrics');
+      expect(tabDom.querySelector('[data-os-panel="feed"]')?.hasAttribute('hidden')).toBe(true);
+      expect(tabDom.querySelector('[data-os-panel="metrics"]')?.hasAttribute('hidden')).toBe(false);
     } finally {
       URL.createObjectURL = origCreateObjectURL;
       URL.revokeObjectURL = origRevokeObjectURL;

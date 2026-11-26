@@ -1,3 +1,4 @@
+import { buildUiBridgeSnippet } from './uiBridgeSnippet';
 import { buildWorkerBridgeSnippet } from './workerBridgeSnippet';
 
 export const RPC_BRIDGE_CHANNEL = 'gadgetos-rpc-v1';
@@ -7,6 +8,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const safeNonce = JSON.stringify(instanceNonce);
   const safeChannel = JSON.stringify(RPC_BRIDGE_CHANNEL);
   const workerSnippet = buildWorkerBridgeSnippet();
+  const uiSnippet = buildUiBridgeSnippet();
 
   return `
 (function() {
@@ -18,6 +20,27 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const busListeners = new Map();
   const inboxListeners = new Set();
   const toolActionHandlers = new Map();
+  const aiStatsListeners = new Set();
+  const aiStatsState = { localCalls: 0, cloudFallbackCalls: 0, masterCalls: 0, totalCalls: 0, totalLatencyMs: 0, estimatedUsdSaved: 0 };
+
+  function recordAiCallStat(kind, res) {
+    const latency = res && typeof res.latencyMs === 'number' ? res.latencyMs : 0;
+    aiStatsState.totalCalls += 1;
+    aiStatsState.totalLatencyMs += latency;
+    if (kind === 'master' || (res && res.source === 'cloud_master_delegated')) {
+      aiStatsState.masterCalls += 1;
+    } else if (res && res.source === 'in_cloud_fallback') {
+      aiStatsState.cloudFallbackCalls += 1;
+    } else {
+      aiStatsState.localCalls += 1;
+      aiStatsState.estimatedUsdSaved = Number((aiStatsState.estimatedUsdSaved + 0.005).toFixed(4));
+    }
+    const snap = Object.assign({}, aiStatsState);
+    aiStatsListeners.forEach(function(fn) { try { fn(snap); } catch (_e) {} });
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      try { window.dispatchEvent(new CustomEvent('os:ai-stats', { detail: snap })); } catch (_e) {}
+    }
+  }
 
   function isExtensionErrorSource(text) {
     return typeof text === 'string' && /(?:chrome|moz|safari-web)-extension:\\/\\//i.test(text);
@@ -26,20 +49,12 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   function sendRpc(method, params, timeoutMs) {
     const limit = typeof timeoutMs === 'number' ? timeoutMs : 60000;
     const isIdempotentBootSafe =
-      method === 'storage.get' ||
-      method === 'storage.set' ||
-      method === 'bus.emit' ||
-      method === 'outbox.send';
+      method === 'storage.get' || method === 'storage.set' || method === 'bus.emit' || method === 'outbox.send';
     return new Promise((resolve, reject) => {
       const requestId = 'req_' + (++seq) + '_' + Date.now();
       const payload = {
-        __osBridge: BRIDGE,
-        direction: 'gadget_to_host',
-        instanceNonce: INSTANCE_NONCE,
-        gadgetId: GADGET_ID,
-        requestId: requestId,
-        method: method,
-        params: params || {}
+        __osBridge: BRIDGE, direction: 'gadget_to_host', instanceNonce: INSTANCE_NONCE,
+        gadgetId: GADGET_ID, requestId: requestId, method: method, params: params || {}
       };
       const retryTimers = [];
       const clearAllTimers = () => {
@@ -60,9 +75,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       if (isIdempotentBootSafe) {
         [120, 350, 800].forEach(function(delay) {
           retryTimers.push(setTimeout(function() {
-            if (pending.has(requestId)) {
-              window.parent.postMessage(payload, '*');
-            }
+            if (pending.has(requestId)) window.parent.postMessage(payload, '*');
           }, delay));
         });
       }
@@ -174,24 +187,46 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
 
   const nanoFn = function(taskId, input) {
     const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.nano', { taskId: taskId, input: normalized }, 120000);
+    return sendRpc('ai.nano', { taskId: taskId, input: normalized }, 120000).then(function(r) {
+      recordAiCallStat('nano', r);
+      return r;
+    });
   };
 
   const promptFn = function(input) {
     const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.prompt', { input: normalized }, 120000);
+    return sendRpc('ai.prompt', { input: normalized }, 120000).then(function(r) {
+      recordAiCallStat('prompt', r);
+      return r;
+    });
   };
 
   const masterFn = function(taskId, input) {
     const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.master', { taskId: taskId, input: normalized }, 180000);
+    return sendRpc('ai.master', { taskId: taskId, input: normalized }, 180000).then(function(r) {
+      recordAiCallStat('master', r);
+      return r;
+    });
   };
 
   ${workerSnippet}
+  ${uiSnippet}
 
   const osSdk = Object.freeze({
     gadgetId: GADGET_ID,
-    ai: Object.freeze({ nano: nanoFn, run: nanoFn, prompt: promptFn, master: masterFn }),
+    ai: Object.freeze({
+      nano: nanoFn,
+      run: nanoFn,
+      prompt: promptFn,
+      master: masterFn,
+      stats: function() { return Object.assign({}, aiStatsState); },
+      onStats: function(fn) {
+        if (typeof fn !== 'function') return function noop() {};
+        aiStatsListeners.add(fn);
+        return function unsubscribe() { aiStatsListeners.delete(fn); };
+      }
+    }),
+    ui: osUi,
     worker: Object.freeze({ create: createGadgetWorker }),
     bus: Object.freeze({
       emit: function(topic, payload) { return sendRpc('bus.emit', { topic: topic, payload: payload }, 5000); },
@@ -213,9 +248,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       send: function(payload, opts) {
         const options = opts || {};
         return sendRpc('outbox.send', {
-          payload: payload,
-          topic: options.topic || 'inbox.message',
-          targetGadgetId: options.targetGadgetId || null
+          payload: payload, topic: options.topic || 'inbox.message', targetGadgetId: options.targetGadgetId || null
         }, 5000);
       }
     }),

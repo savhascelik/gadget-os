@@ -1,3 +1,5 @@
+import { GADGET_UI_COMPONENTS_CSS } from './gadgetUiComponentsCss';
+
 export const GADGET_UI_CSS = `
 :root, html[data-theme="dark"], html.dark {
   --os-bg: #12141A;
@@ -206,4 +208,5 @@ body { padding: 16px; }
 }
 .os-table td { padding: 8px 10px; border-bottom: 1px solid var(--os-table-divider); color: var(--os-text); }
 .os-table tr:last-child td { border-bottom: none; }
+${GADGET_UI_COMPONENTS_CSS}
 `.trim();

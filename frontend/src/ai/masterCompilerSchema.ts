@@ -103,7 +103,8 @@ export function buildMasterCompilerSchema(): ObjectSchema {
       windowWidth: Schema.integer({ description: 'Recommended desktop window width in px (520-920)' }),
       windowHeight: Schema.integer({ description: 'Recommended desktop window height in px (420-720)' }),
       nanoTasks: Schema.array({
-        description: '1 to 3 narrow tasks executed locally on Gemini Nano ($0.00)',
+        description:
+          '1 to 4 focused local Gemini Nano ($0.00) specialist tasks (single task for simple utilities, or multi-stage specialist tasks such as perception/OCR -> triage/sentiment/audit for layered workflows)',
         items: nanoTaskSchema,
       }),
       masterTasks: Schema.array({

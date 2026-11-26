@@ -10,6 +10,7 @@ import {
   resolveGenerativeModel,
 } from './firebaseClient';
 import { getBrowserLanguageModel } from './localNanoRuntime';
+import { executeWithPooledNanoSession } from './nanoSessionPool';
 
 export interface ThreeStageCascadeParams {
   cfg: FrontendEnv;
@@ -116,7 +117,7 @@ export async function executeThreeStageNanoCascade(
     }
   }
 
-  // Priority 2: Direct Chrome Built-in Gemini Nano (window.LanguageModel — $0.00 local, full multimodal + multilingual)
+  // Priority 2: Direct Chrome Built-in Gemini Nano (window.LanguageModel — $0.00 local, LRU session.clone() pool)
   if (!executed) {
     const directLM = getBrowserLanguageModel();
     if (directLM) {
@@ -126,31 +127,23 @@ export async function executeThreeStageNanoCascade(
             ? await directLM.availability({ expectedInputs: expectedModalities })
             : 'available';
         if (avail !== 'unavailable' && avail !== 'no') {
-          const session = await directLM.create({
-            expectedInputs: expectedModalities,
-            expectedOutputs: [{ type: 'text' }],
-            ...(systemPrompt
-              ? { initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }] }
-              : {}),
-          });
-          try {
-            const userContent: Array<{ type: string; value: unknown }> = [];
-            if (rawText) userContent.push({ type: 'text', value: rawText });
-            if (normalizedImage) {
-              const blobRes = await fetch(`data:${normalizedImage.mimeType};base64,${normalizedImage.data}`);
-              const blob = await blobRes.blob();
-              const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
-              userContent.push({ type: 'image', value: bitmap });
-            }
-            textOut = await session.prompt(
-              [{ role: 'user', content: userContent }],
-              jsonConstraint ? { responseConstraint: jsonConstraint } : undefined
-            );
-            sourceOut = 'on_device';
-            executed = true;
-          } finally {
-            session.destroy?.();
+          const userContent: Array<{ type: string; value: unknown }> = [];
+          if (rawText) userContent.push({ type: 'text', value: rawText });
+          if (normalizedImage) {
+            const blobRes = await fetch(`data:${normalizedImage.mimeType};base64,${normalizedImage.data}`);
+            const blob = await blobRes.blob();
+            const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
+            userContent.push({ type: 'image', value: bitmap });
           }
+          textOut = await executeWithPooledNanoSession({
+            directLM,
+            expectedModalities,
+            systemPrompt,
+            userContent,
+            jsonConstraint,
+          });
+          sourceOut = 'on_device';
+          executed = true;
         }
       } catch {
         // Local Prompt API unavailable in this browser; proceed to Priority 3

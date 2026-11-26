@@ -14,6 +14,9 @@ import {
   warmupOnDeviceModel,
   buildFirebaseResponseSchema,
   buildJsonSchemaConstraint,
+  buildArchitectSystemPrompt,
+  clearNanoSessionPool,
+  getNanoSessionPoolStats,
   hasUnconstrainedObjectField,
   type NanoTaskSpec,
 } from '../index';
@@ -32,6 +35,7 @@ const TEST_ENV = parseFrontendEnv({
 
 afterEach(() => {
   resetFirebaseRuntimeCache();
+  clearNanoSessionPool();
   delete (globalThis as Record<string, unknown>).LanguageModel;
 });
 
@@ -559,6 +563,74 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('pools specialist Nano sessions via session.clone(), detects systemPrompt/modality changes, evicts LRU beyond 4 sessions, and teaches Multi-Nano Playbook', async () => {
+    clearNanoSessionPool();
+    const baseDestroys: string[] = [];
+    const cloneDestroys: number[] = [];
+    let createCount = 0;
+    let cloneCount = 0;
+
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockImplementation(async (opts: { initialPrompts?: Array<{ content?: Array<{ value?: string }> }> }) => {
+        createCount += 1;
+        const sysLabel = opts.initialPrompts?.[0]?.content?.[0]?.value ?? `sys_${createCount}`;
+        return {
+          clone: vi.fn().mockImplementation(async () => {
+            const cid = ++cloneCount;
+            return {
+              prompt: vi.fn().mockResolvedValue(JSON.stringify({ handledBy: sysLabel, cloneId: cid })),
+              destroy: vi.fn(() => cloneDestroys.push(cid)),
+            };
+          }),
+          prompt: vi.fn(),
+          destroy: vi.fn(() => baseDestroys.push(sysLabel)),
+        };
+      }),
+    };
+
+    const unconfiguredEnv = parseFrontendEnv({ VITE_APP_NAME: 'PoolOS' });
+
+    // 1. Specialist 1 (OCR Reader) called 3 times -> create() runs ONCE, clone() runs 3 times, all 3 clones destroyed immediately!
+    for (let frame = 1; frame <= 3; frame += 1) {
+      const r = await runAdHocNanoPrompt<{ handledBy: string; cloneId: number }>(
+        { systemPrompt: 'Specialist OCR Reader', text: `Frame ${frame}` },
+        { cfg: unconfiguredEnv }
+      );
+      expect(r.data.handledBy).toBe('Specialist OCR Reader');
+    }
+    expect(createCount).toBe(1);
+    expect(cloneCount).toBe(3);
+    expect(cloneDestroys).toHaveLength(3);
+    expect(baseDestroys).toHaveLength(0);
+
+    // 2. Specialist 2 (Sentiment Judge) has a different systemPrompt -> immediately detected and given its own warm session!
+    const sentRes = await runAdHocNanoPrompt<{ handledBy: string }>(
+      { systemPrompt: 'Specialist Sentiment Judge', text: 'Harika yayin!' },
+      { cfg: unconfiguredEnv }
+    );
+    expect(sentRes.data.handledBy).toBe('Specialist Sentiment Judge');
+    expect(createCount).toBe(2);
+    expect(getNanoSessionPoolStats().size).toBe(2);
+
+    // 3. Adding 3 more distinct specialist prompts (total 5 > MAX_WARM_SESSIONS=4) evicts & destroys the oldest ('Specialist OCR Reader')!
+    for (const extra of ['Specialist 3', 'Specialist 4', 'Specialist 5']) {
+      await runAdHocNanoPrompt({ systemPrompt: extra, text: 'Item' }, { cfg: unconfiguredEnv });
+    }
+    expect(getNanoSessionPoolStats().size).toBe(4);
+    expect(baseDestroys).toEqual(['Specialist OCR Reader']);
+
+    // 4. Verify Architect Playbook teaches both single-task simplicity AND Producer->Consumer / Map-Reduce Multi-Nano patterns + UI kit
+    const archPrompt = buildArchitectSystemPrompt(unconfiguredEnv, '');
+    expect(archPrompt).toContain('Match AI Architecture to Problem Complexity');
+    expect(archPrompt).toContain('Pattern A (Producer -> JS Filter -> Specialist Consumer)');
+    expect(archPrompt).toContain('Pattern B (Chunked Map-Reduce Loop)');
+    expect(archPrompt).toContain('window.os.ai.onStats');
+    expect(archPrompt).toContain('window.os.ui.icon');
+    expect(archPrompt).toContain('.os-app-shell');
+    expect(archPrompt).toContain('.os-pipeline');
   });
 
   it('maps compiled tool parameters into inputSchema and backfills registered tools for non-English (Turkish) Code Mode prompts', async () => {

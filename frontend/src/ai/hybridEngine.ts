@@ -22,6 +22,7 @@ import {
 
 export * from './localNanoQueue';
 export * from './localNanoRuntime';
+export * from './nanoSessionPool';
 export * from './gadgetCompiler';
 export * from './codeModeRunner';
 export * from './cloudBridge';
