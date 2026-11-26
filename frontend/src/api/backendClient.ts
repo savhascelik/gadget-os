@@ -30,6 +30,8 @@ export * from './authMeClient';
 export * from './creditsAiClient';
 export * from './storeMediaClient';
 
+const inFlightVersionFetches = new Map<string, Promise<GadgetVersionSnapshot[]>>();
+
 export const backendClient = {
   ...sessionTelemetryClient,
   ...authMeClient,
@@ -193,19 +195,30 @@ export const backendClient = {
   },
 
   async fetchGadgetVersions(record: DesktopGadgetRecord): Promise<GadgetVersionSnapshot[]> {
-    try {
-      const data = await apiRequest<{
-        gadget: DesktopGadgetRecord;
-        versions: GadgetVersionSnapshot[];
-      }>(`/gadgets/${encodeURIComponent(record.id)}`);
-      if (data.versions && data.versions.length > 0) {
-        syncOfflineGadgetVersions(record.id, data.versions);
-        return data.versions;
+    const key = `${record.id}:v${record.version}`;
+    const existing = inFlightVersionFetches.get(key);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const data = await apiRequest<{
+          gadget: DesktopGadgetRecord;
+          versions: GadgetVersionSnapshot[];
+        }>(`/gadgets/${encodeURIComponent(record.id)}`);
+        if (data.versions && data.versions.length > 0) {
+          syncOfflineGadgetVersions(record.id, data.versions);
+          return data.versions;
+        }
+      } catch {
+        // Offline or default built-in Gadget
+      } finally {
+        inFlightVersionFetches.delete(key);
       }
-    } catch {
-      // Offline or default built-in Gadget
-    }
-    return getOfflineGadgetVersions(record);
+      return getOfflineGadgetVersions(record);
+    })();
+
+    inFlightVersionFetches.set(key, promise);
+    return promise;
   },
 
   async activateGadgetVersion(

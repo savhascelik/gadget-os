@@ -50,6 +50,9 @@ export function hydrateSessionFromBundle(data: AuthBundleResponse): SessionState
   };
 }
 
+let lastOnDeviceTelemetryAtMs = 0;
+let cachedOnDeviceTelemetryResult: { metrics: CommunityMetrics; quota?: QuotaStatus } | null = null;
+
 export const sessionTelemetryClient = {
   async initSession(): Promise<SessionState> {
     const existingToken = getStoredSessionToken();
@@ -134,11 +137,20 @@ export const sessionTelemetryClient = {
       ),
     };
     saveOfflineMetrics(updatedLocal);
+    if (payload.eventType === 'on_device_run') {
+      const nowMs = Date.now();
+      if (nowMs - lastOnDeviceTelemetryAtMs < 4000 && cachedOnDeviceTelemetryResult) {
+        return { ...cachedOnDeviceTelemetryResult, metrics: updatedLocal };
+      }
+      lastOnDeviceTelemetryAtMs = nowMs;
+    }
     try {
-      return await apiRequest<{ metrics: CommunityMetrics; quota: QuotaStatus }>(
+      const remote = await apiRequest<{ metrics: CommunityMetrics; quota: QuotaStatus }>(
         '/telemetry/record',
         { method: 'POST', body: JSON.stringify(payload) }
       );
+      if (payload.eventType === 'on_device_run') cachedOnDeviceTelemetryResult = remote;
+      return remote;
     } catch {
       return { metrics: updatedLocal };
     }

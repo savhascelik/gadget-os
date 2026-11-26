@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Loader2 } from 'lucide-react';
 import type { GadgetSpec } from '../ai/gadgetSpec';
 import {
@@ -41,11 +41,17 @@ export const InspectBrainDrawer: React.FC<InspectBrainDrawerProps> = ({
   const [isSwitchingVersion, setIsSwitchingVersion] = useState(false);
   const [isForking, setIsForking] = useState(false);
 
+  const recordRef = useRef(record);
+  recordRef.current = record;
+  const recordId = record?.id ?? null;
+  const recordVersion = record?.version ?? gadget.version;
+
   useEffect(() => {
-    if (!record) return;
+    const currentRecord = recordRef.current;
+    if (!currentRecord || !recordId) return;
     let active = true;
     backendClient
-      .fetchGadgetVersions(record)
+      .fetchGadgetVersions(currentRecord)
       .then((list) => {
         if (active) setVersions(list);
       })
@@ -53,7 +59,7 @@ export const InspectBrainDrawer: React.FC<InspectBrainDrawerProps> = ({
     return () => {
       active = false;
     };
-  }, [record, gadget.id, gadget.version]);
+  }, [recordId, gadget.id, recordVersion]);
 
   const handleSelectVersion = async (targetVersion: number) => {
     if (!onActivateVersion || isSwitchingVersion) return;

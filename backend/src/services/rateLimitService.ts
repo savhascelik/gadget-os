@@ -6,6 +6,7 @@ export type RateLimitBucket =
   | 'auth-session'
   | 'ai-cloud'
   | 'store-mutation'
+  | 'realtime-poll'
   | 'api-general'
   | 'admin';
 
@@ -39,6 +40,7 @@ export class RateLimitEngine {
     'auth-session': 0,
     'ai-cloud': 0,
     'store-mutation': 0,
+    'realtime-poll': 0,
     'api-general': 0,
     admin: 0,
   };

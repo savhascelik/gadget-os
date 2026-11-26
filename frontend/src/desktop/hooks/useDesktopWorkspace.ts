@@ -82,6 +82,8 @@ export function useDesktopWorkspace(params: {
   const userTouchedWindowsRef = useRef(new Set<string>());
   const topZRef = useRef(30);
   const persistLayoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusedGadgetIdRef = useRef<string | null>(focusedGadgetId);
+  focusedGadgetIdRef.current = focusedGadgetId;
 
   useEffect(() => {
     let active = true;
@@ -129,6 +131,8 @@ export function useDesktopWorkspace(params: {
 
   const focusGadgetWindow = useCallback((id: string) => {
     userTouchedWindowsRef.current.add(id);
+    if (focusedGadgetIdRef.current === id) return;
+    focusedGadgetIdRef.current = id;
     topZRef.current += 1;
     const nextZ = topZRef.current;
     setFocusedGadgetId(id);

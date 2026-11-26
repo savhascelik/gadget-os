@@ -1,19 +1,10 @@
 import { env } from '../config/env';
 import { apiRequest, type ApiError } from './httpClient';
 import {
-  appendOfflineTransaction,
-  buildOfflinePermissions,
-  ensureOfflineSession,
-  notifyWalletUpdated,
-  readOfflineTransactions,
-  readOfflineWallet,
+  appendOfflineTransaction, buildOfflinePermissions, ensureOfflineSession,
+  notifyWalletUpdated, readOfflineTransactions, readOfflineWallet,
 } from './offlineVault';
-import type {
-  AiModelCatalogItem,
-  CreditTransaction,
-  CreditWallet,
-  RolePermissions,
-} from './types';
+import type { AiModelCatalogItem, CreditTransaction, CreditWallet, RolePermissions } from './types';
 
 export const CLOUD_JOB_PROGRESS_EVENT = 'gadgetos:cloud-job-progress';
 
@@ -33,12 +24,7 @@ export interface CreditsOverviewPayload {
 }
 
 export interface ServerCloudAiRequest {
-  taskType:
-    | 'compile_gadget'
-    | 'master_task'
-    | 'code_mode'
-    | 'generate_svg_icon'
-    | 'nano_fallback';
+  taskType: 'compile_gadget' | 'master_task' | 'code_mode' | 'generate_svg_icon' | 'nano_fallback';
   systemInstruction?: string;
   prompt: string;
   responseJsonSchema?: Record<string, unknown>;
@@ -147,6 +133,8 @@ export async function fetchCreditsOverview(): Promise<CreditsOverviewPayload> {
   }
 }
 
+let lastOnDeviceMeterAtMs = 0;
+
 export async function meterClientUsage(params: {
   source: 'on_device' | 'on_device_run';
   modelId?: string;
@@ -156,6 +144,14 @@ export async function meterClientUsage(params: {
   gadgetId?: string;
   latencyMs?: number;
 }): Promise<{ charged: number; creditsSaved: number; wallet: CreditWallet }> {
+  const nowMs = Date.now();
+  if (nowMs - lastOnDeviceMeterAtMs < 4000) {
+    const sess = ensureOfflineSession();
+    const wallet = readOfflineWallet(sess.user.id, sess.user.role);
+    return { charged: 0, creditsSaved: 0.6, wallet };
+  }
+  lastOnDeviceMeterAtMs = nowMs;
+
   const safePayload = {
     ...params,
     source: params.source === 'on_device_run' ? ('on_device_run' as const) : ('on_device' as const),

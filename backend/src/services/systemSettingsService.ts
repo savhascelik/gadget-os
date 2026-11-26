@@ -36,6 +36,7 @@ export function seedSystemSettings(sqlite: DatabaseSync, cfg: BackendEnv): void 
     { key: 'rl_ai_cloud_user_per_min', value: '10', valueType: 'number', groupName: 'rate_limit' },
     { key: 'rl_ai_cloud_ip_per_min', value: '20', valueType: 'number', groupName: 'rate_limit' },
     { key: 'rl_store_mutation_per_min', value: '15', valueType: 'number', groupName: 'rate_limit' },
+    { key: 'rl_realtime_poll_per_min', value: '300', valueType: 'number', groupName: 'rate_limit' },
     { key: 'rl_api_general_per_min', value: '90', valueType: 'number', groupName: 'rate_limit' },
     {
       key: 'judge_default_bonus_credits',

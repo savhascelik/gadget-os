@@ -58,13 +58,29 @@ function sendRateLimitResult(c: Context, res: RateLimitCheckResult) {
   return null;
 }
 
+function isRealtimeHeartbeatRoute(method: string, path: string): boolean {
+  if (method === 'GET' && /^\/api\/v1\/ai\/jobs\/[^/]+$/i.test(path)) return true;
+  if (
+    method === 'POST' &&
+    (path === '/api/v1/credits/meter-client-usage' || path === '/api/v1/telemetry/record')
+  ) {
+    return true;
+  }
+  if (method === 'PUT' && path === '/api/v1/desktop/layout') return true;
+  return false;
+}
+
 export function createRateLimitMiddleware(db: AppDatabase, bucket: RateLimitBucket) {
   return async (c: Context<{ Variables: AuthVariables }>, next: Next) => {
     const engine = getRateLimitEngine(db.sqlite);
     const clientIp = extractClientIp(c);
     const user = c.get('user');
+    const effectiveBucket: RateLimitBucket =
+      bucket === 'api-general' && isRealtimeHeartbeatRoute(c.req.method, c.req.path)
+        ? 'realtime-poll'
+        : bucket;
 
-    if (bucket === 'ai-cloud') {
+    if (effectiveBucket === 'ai-cloud') {
       const ipLimit = getSettingInt(db.sqlite, 'rl_ai_cloud_ip_per_min', 20, 1);
       const ipRes = engine.consume('ai-cloud', 'ip', clientIp, ipLimit, 60_000);
       if (!ipRes.allowed) {
@@ -89,7 +105,7 @@ export function createRateLimitMiddleware(db: AppDatabase, bucket: RateLimitBuck
     let entityType: 'user' | 'ip' = 'ip';
     let identifier = clientIp;
 
-    switch (bucket) {
+    switch (effectiveBucket) {
       case 'auth-sensitive':
         limit = getSettingInt(db.sqlite, 'rl_auth_sensitive_per_min', 10, 1);
         break;
@@ -102,6 +118,13 @@ export function createRateLimitMiddleware(db: AppDatabase, bucket: RateLimitBuck
         break;
       case 'store-mutation':
         limit = getSettingInt(db.sqlite, 'rl_store_mutation_per_min', 15, 1);
+        if (user) {
+          entityType = 'user';
+          identifier = user.id;
+        }
+        break;
+      case 'realtime-poll':
+        limit = getSettingInt(db.sqlite, 'rl_realtime_poll_per_min', 300, 1);
         if (user) {
           entityType = 'user';
           identifier = user.id;
@@ -124,7 +147,7 @@ export function createRateLimitMiddleware(db: AppDatabase, bucket: RateLimitBuck
         break;
     }
 
-    const check = engine.consume(bucket, entityType, identifier, limit, windowMs);
+    const check = engine.consume(effectiveBucket, entityType, identifier, limit, windowMs);
     const rejected = sendRateLimitResult(c, check);
     if (rejected) return rejected;
 

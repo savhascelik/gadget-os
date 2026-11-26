@@ -240,5 +240,29 @@ describe('Phase 15 — Backend Role-Assigned Models & Asynchronous Cloud AI Job 
     });
     expect(adminPoll.status).toBe(200);
     expect((await adminPoll.json()).status).toBe('succeeded');
+
+    // 5. T-59 Regression: 120 rapid job polls + on-device stream telemetry calls use isolated realtime-poll bucket
+    // and NEVER starve api-general (90/min) when user refines/updates a Gadget!
+    for (let i = 0; i < 60; i += 1) {
+      const pRes = await app.request(`/api/v1/ai/jobs/${enqueued.jobId}`, {
+        headers: { Authorization: `Bearer ${userA.token}` },
+      });
+      expect(pRes.status).toBe(200);
+
+      const tRes = await app.request('/api/v1/telemetry/record', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userA.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ eventType: 'on_device_run', latencyMs: 120 }),
+      });
+      expect(tRes.status).toBe(200);
+    }
+
+    const desktopAfterBurst = await app.request('/api/v1/desktop', {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    expect(desktopAfterBurst.status).toBe(200);
   });
 });

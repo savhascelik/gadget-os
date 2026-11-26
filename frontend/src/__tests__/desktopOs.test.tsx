@@ -8,6 +8,7 @@ import {
   resetFirebaseRuntimeCache,
   setModelProviderForTesting,
 } from '../ai/firebaseClient';
+import { backendClient } from '../api/backendClient';
 import { parseFrontendEnv } from '../config/env';
 import { clearRuntimeFirebaseOverrides } from '../config/runtimeKeys';
 import { DesktopShell } from '../desktop/DesktopShell';
@@ -227,6 +228,8 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
     const receiptWin = await screen.findByTestId('gadget-window-receipt-splitter');
     expect(within(receiptWin).getByText('v1')).toBeInTheDocument();
 
+    const versionFetchSpy = vi.spyOn(backendClient, 'fetchGadgetVersions');
+
     // Toggle Inspect Brain drawer
     fireEvent.click(within(receiptWin).getByRole('button', { name: /Inspect Brain/i }));
 
@@ -235,8 +238,21 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
     expect(within(drawer).getByText('Taught to 3B Local Nano')).toBeInTheDocument();
     expect(within(drawer).getByText(/Reserved for Cloud Master/i)).toBeInTheDocument();
     expect(within(drawer).getByText('extract_receipt')).toBeInTheDocument();
+    expect(versionFetchSpy).toHaveBeenCalledTimes(1);
 
-    // Submit refinement request -> increments v1 -> v2
+    // T-59 Regression: 50 rapid pointerDown + window drag movements while Inspect Brain is open -> ZERO extra version fetches!
+    const titleBar = within(receiptWin).getByText('Receipt & Split Calculator').closest('header')!;
+    fireEvent.pointerDown(titleBar, { clientX: 120, clientY: 80 });
+    for (let step = 1; step <= 50; step += 1) {
+      fireEvent.pointerMove(window, { clientX: 120 + step * 3, clientY: 80 + step * 2 });
+    }
+    fireEvent.pointerUp(window);
+    for (let clickIdx = 0; clickIdx < 10; clickIdx += 1) {
+      fireEvent.pointerDown(receiptWin);
+    }
+    expect(versionFetchSpy).toHaveBeenCalledTimes(1);
+
+    // Submit refinement request -> increments v1 -> v2 (triggers exactly 1 new version fetch for v2)
     const refineInput = within(drawer).getByLabelText('Refine Gadget with Cloud Master');
     fireEvent.change(refineInput, {
       target: { value: 'Add multi-currency EUR and JPY support' },
@@ -245,7 +261,9 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
 
     await waitFor(() => {
       expect(within(receiptWin).getAllByText('v2').length).toBeGreaterThanOrEqual(1);
+      expect(versionFetchSpy).toHaveBeenCalledTimes(2);
     });
+    versionFetchSpy.mockRestore();
 
     // T-08: Verify VersionTimelineBar renders [v1] and [v2] pills and supports non-destructive v2 -> v1 -> v2 switching!
     const v1Pill = await within(drawer).findByTestId('brain-version-pill-v1');
