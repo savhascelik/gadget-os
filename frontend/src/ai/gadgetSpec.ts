@@ -82,7 +82,9 @@ export interface GadgetSpec {
 export interface NanoTaskInput {
   text?: string;
   imageBase64?: string;
-  mimeType?: 'image/jpeg' | 'image/png' | string;
+  mimeType?: 'image/jpeg' | 'image/png' | 'image/webp' | string;
+  systemPrompt?: string;
+  responseSchema?: Record<string, unknown>;
 }
 
 export interface MasterTaskInput {

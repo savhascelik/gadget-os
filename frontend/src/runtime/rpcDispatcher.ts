@@ -5,7 +5,7 @@ import type {
   NanoTaskInput,
   RuntimeInferenceSource,
 } from '../ai/gadgetSpec';
-import { runMasterTask, runNanoTask } from '../ai/hybridEngine';
+import { runAdHocNanoPrompt, runMasterTask, runNanoTask } from '../ai/hybridEngine';
 import type { GadgetRpcRequest } from './iframeDocument';
 import type { OsMeshBus } from './meshBus';
 import type { ToolRegistry } from './toolRegistry';
@@ -56,6 +56,70 @@ export function clearActiveNanoFlightForTesting(): void {
   activeGadgetNanoFlights.clear();
 }
 
+function fastNanoSignature(taskId: string, input: NanoTaskInput): string {
+  const img = input.imageBase64 ?? '';
+  const imgFp = img ? `${img.length}:${img.slice(0, 48)}:${img.slice(-48)}` : '';
+  const schemaFp = input.responseSchema ? JSON.stringify(input.responseSchema) : '';
+  return `${taskId}|${input.systemPrompt ?? ''}|${input.text ?? ''}|${imgFp}|${schemaFp}`;
+}
+
+async function executeTrackedNanoCall(
+  gadget: GadgetSpec,
+  taskId: string,
+  taskLabel: string,
+  input: NanoTaskInput,
+  deps: GadgetRpcDispatchDeps,
+  runner: () => Promise<InferenceExecutionResult>
+): Promise<InferenceExecutionResult> {
+  const flightKey = gadget.id;
+  const callSignature = fastNanoSignature(taskId, input);
+  let gadgetFlights = activeGadgetNanoFlights.get(flightKey);
+  if (!gadgetFlights) {
+    gadgetFlights = new Map();
+    activeGadgetNanoFlights.set(flightKey, gadgetFlights);
+  }
+
+  const identicalFlight = gadgetFlights.get(callSignature);
+  if (identicalFlight) {
+    return identicalFlight;
+  }
+
+  if (gadgetFlights.size >= MAX_QUEUED_NANO_PER_GADGET) {
+    throw new Error(
+      `Local Gemini Nano already has ${MAX_QUEUED_NANO_PER_GADGET} tasks queued in this Gadget. Please await completion before sending more.`
+    );
+  }
+
+  deps.onActivityChange?.({ state: 'running_nano', taskId });
+  const execPromise = runner().finally(() => {
+    const map = activeGadgetNanoFlights.get(flightKey);
+    if (map) {
+      map.delete(callSignature);
+      if (map.size === 0) activeGadgetNanoFlights.delete(flightKey);
+    }
+  });
+
+  gadgetFlights.set(callSignature, execPromise);
+  const res = await execPromise;
+
+  if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
+    deps.onOutputProduced?.({
+      payload: res.data as Record<string, unknown>,
+      taskLabel,
+      source: res.source === 'on_device' ? 'on_device' : 'in_cloud',
+      timestamp: Date.now(),
+    });
+  }
+
+  deps.onActivityChange?.({
+    state: 'completed',
+    taskId,
+    source: res.source,
+    latencyMs: res.latencyMs,
+  });
+  return res;
+}
+
 export async function dispatchGadgetRpcCall(
   req: GadgetRpcRequest,
   deps: GadgetRpcDispatchDeps
@@ -68,64 +132,31 @@ export async function dispatchGadgetRpcCall(
       const input = (req.params.input ?? {}) as NanoTaskInput;
       const nanoTask = gadget.nanoTasks.find((t) => t.id === taskId);
       if (!nanoTask) {
+        if (input.systemPrompt || input.responseSchema) {
+          return executeTrackedNanoCall(
+            gadget,
+            taskId || 'ad_hoc_prompt',
+            taskId || 'Direct Gadget Prompt',
+            input,
+            deps,
+            () => (deps.nanoExecutor ? deps.nanoExecutor(gadget, taskId, input) : runAdHocNanoPrompt(input))
+          );
+        }
         throw new Error(`NanoTask "${taskId}" is not declared in Gadget "${gadget.title}".`);
       }
 
-      const flightKey = gadget.id;
-      const callSignature = `${taskId}:${JSON.stringify(input)}`;
-      let gadgetFlights = activeGadgetNanoFlights.get(flightKey);
-      if (!gadgetFlights) {
-        gadgetFlights = new Map();
-        activeGadgetNanoFlights.set(flightKey, gadgetFlights);
-      }
-
-      const identicalFlight = gadgetFlights.get(callSignature);
-      if (identicalFlight) {
-        // Singleflight: coalesce identical duplicate clicks onto the active promise
-        return identicalFlight;
-      }
-
-      if (gadgetFlights.size >= MAX_QUEUED_NANO_PER_GADGET) {
-        throw new Error(
-          `Local Gemini Nano already has ${MAX_QUEUED_NANO_PER_GADGET} tasks queued in this Gadget. Please await completion before sending more.`
-        );
-      }
-
-      onActivityChange?.({ state: 'running_nano', taskId });
-      const execPromise = (
+      return executeTrackedNanoCall(gadget, taskId, nanoTask.label, input, deps, () =>
         deps.nanoExecutor
           ? deps.nanoExecutor(gadget, taskId, input)
-          : runNanoTask(nanoTask, input, {
-              masterEscalationTask: gadget.masterTasks[0],
-            })
-      ).finally(() => {
-        const map = activeGadgetNanoFlights.get(flightKey);
-        if (map) {
-          map.delete(callSignature);
-          if (map.size === 0) activeGadgetNanoFlights.delete(flightKey);
-        }
-      });
+          : runNanoTask(nanoTask, input, { masterEscalationTask: gadget.masterTasks[0] })
+      );
+    }
 
-      gadgetFlights.set(callSignature, execPromise);
-
-      const res = await execPromise;
-
-      if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
-        deps.onOutputProduced?.({
-          payload: res.data as Record<string, unknown>,
-          taskLabel: nanoTask.label,
-          source: res.source === 'on_device' ? 'on_device' : 'in_cloud',
-          timestamp: Date.now(),
-        });
-      }
-
-      onActivityChange?.({
-        state: 'completed',
-        taskId,
-        source: res.source,
-        latencyMs: res.latencyMs,
-      });
-      return res;
+    case 'ai.prompt': {
+      const input = (req.params.input ?? {}) as NanoTaskInput;
+      return executeTrackedNanoCall(gadget, 'ad_hoc_prompt', 'Direct Gadget Prompt', input, deps, () =>
+        deps.nanoExecutor ? deps.nanoExecutor(gadget, 'ad_hoc_prompt', input) : runAdHocNanoPrompt(input)
+      );
     }
 
     case 'ai.master': {
@@ -164,9 +195,7 @@ export async function dispatchGadgetRpcCall(
 
     case 'bus.emit': {
       const topic = String(req.params.topic ?? '').trim();
-      if (!topic) {
-        throw new Error('bus.emit requires a non-empty topic.');
-      }
+      if (!topic) throw new Error('bus.emit requires a non-empty topic.');
       meshBus.emit(topic, req.params.payload, {
         sourceGadgetId: gadget.id,
         sourceSlug: gadget.slug,
@@ -199,13 +228,11 @@ export async function dispatchGadgetRpcCall(
     }
 
     case 'storage.get': {
-      const key = String(req.params.key ?? '');
-      return meshBus.getGadgetStorage(gadget.id, key);
+      return meshBus.getGadgetStorage(gadget.id, String(req.params.key ?? ''));
     }
 
     case 'storage.set': {
-      const key = String(req.params.key ?? '');
-      meshBus.setGadgetStorage(gadget.id, key, req.params.value);
+      meshBus.setGadgetStorage(gadget.id, String(req.params.key ?? ''), req.params.value);
       return { saved: true };
     }
 

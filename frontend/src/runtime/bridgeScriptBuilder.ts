@@ -1,9 +1,12 @@
+import { buildWorkerBridgeSnippet } from './workerBridgeSnippet';
+
 export const RPC_BRIDGE_CHANNEL = 'gadgetos-rpc-v1';
 
 export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: string): string {
   const safeGadgetId = JSON.stringify(gadgetId);
   const safeNonce = JSON.stringify(instanceNonce);
   const safeChannel = JSON.stringify(RPC_BRIDGE_CHANNEL);
+  const workerSnippet = buildWorkerBridgeSnippet();
 
   return `
 (function() {
@@ -15,6 +18,10 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const busListeners = new Map();
   const inboxListeners = new Set();
   const toolActionHandlers = new Map();
+
+  function isExtensionErrorSource(text) {
+    return typeof text === 'string' && /(?:chrome|moz|safari-web)-extension:\\/\\//i.test(text);
+  }
 
   function sendRpc(method, params, timeoutMs) {
     const limit = typeof timeoutMs === 'number' ? timeoutMs : 60000;
@@ -70,17 +77,11 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
     if (msg.eventType === 'rpc_response' && msg.requestId) {
       const entry = pending.get(msg.requestId);
       if (!entry) return;
-      if (entry.timer && typeof entry.timer.clear === 'function') {
-        entry.timer.clear();
-      } else {
-        clearTimeout(entry.timer);
-      }
+      if (entry.timer && typeof entry.timer.clear === 'function') entry.timer.clear();
+      else clearTimeout(entry.timer);
       pending.delete(msg.requestId);
-      if (msg.ok) {
-        entry.resolve(msg.result);
-      } else {
-        entry.reject(new Error(msg.error || 'OS RPC call failed'));
-      }
+      if (msg.ok) entry.resolve(msg.result);
+      else entry.reject(new Error(msg.error || 'OS RPC call failed'));
       return;
     }
 
@@ -94,35 +95,23 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
     if (msg.eventType === 'bus_event' && msg.topic) {
       const listeners = busListeners.get(msg.topic);
       const meta = msg.busMeta || { topic: msg.topic, timestamp: Date.now() };
-      if (listeners) {
-        listeners.forEach(function(fn) {
-          try { fn(msg.payload, meta); } catch (_err) {}
-        });
-      }
+      if (listeners) listeners.forEach(function(fn) { try { fn(msg.payload, meta); } catch (_err) {} });
       return;
     }
 
     if (msg.eventType === 'inbox_deliver' && msg.adaptedPayload) {
       const meta = msg.inboxMeta || { topic: 'inbox.message', timestamp: Date.now() };
       if (inboxListeners.size > 0) {
-        inboxListeners.forEach(function(fn) {
-          try { fn(msg.adaptedPayload, meta); } catch (_err) {}
-        });
+        inboxListeners.forEach(function(fn) { try { fn(msg.adaptedPayload, meta); } catch (_err) {} });
         return;
       }
       const topicSet = meta.topic ? busListeners.get(meta.topic) : null;
       if (topicSet && topicSet.size > 0) {
-        topicSet.forEach(function(fn) {
-          try { fn(msg.adaptedPayload, meta); } catch (_err) {}
-        });
+        topicSet.forEach(function(fn) { try { fn(msg.adaptedPayload, meta); } catch (_err) {} });
         return;
       }
       if (busListeners.size > 0) {
-        busListeners.forEach(function(set) {
-          set.forEach(function(fn) {
-            try { fn(msg.adaptedPayload, meta); } catch (_err) {}
-          });
-        });
+        busListeners.forEach(function(set) { set.forEach(function(fn) { try { fn(msg.adaptedPayload, meta); } catch (_err) {} }); });
         return;
       }
       const inputEl = document.querySelector('textarea, input[type="text"]');
@@ -140,12 +129,8 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       const handler = toolActionHandlers.get(msg.actionName);
       if (!handler) {
         window.parent.postMessage({
-          __osBridge: BRIDGE,
-          direction: 'gadget_to_host',
-          instanceNonce: INSTANCE_NONCE,
-          gadgetId: GADGET_ID,
-          requestId: msg.requestId,
-          method: 'tools.call',
+          __osBridge: BRIDGE, direction: 'gadget_to_host', instanceNonce: INSTANCE_NONCE,
+          gadgetId: GADGET_ID, requestId: msg.requestId, method: 'tools.call',
           params: { __toolActionReply: true, ok: false, error: 'No action handler registered for ' + msg.actionName }
         }, '*');
         return;
@@ -153,22 +138,14 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       try {
         const output = await handler(msg.actionArgs || {});
         window.parent.postMessage({
-          __osBridge: BRIDGE,
-          direction: 'gadget_to_host',
-          instanceNonce: INSTANCE_NONCE,
-          gadgetId: GADGET_ID,
-          requestId: msg.requestId,
-          method: 'tools.call',
+          __osBridge: BRIDGE, direction: 'gadget_to_host', instanceNonce: INSTANCE_NONCE,
+          gadgetId: GADGET_ID, requestId: msg.requestId, method: 'tools.call',
           params: { __toolActionReply: true, ok: true, result: output }
         }, '*');
       } catch (err) {
         window.parent.postMessage({
-          __osBridge: BRIDGE,
-          direction: 'gadget_to_host',
-          instanceNonce: INSTANCE_NONCE,
-          gadgetId: GADGET_ID,
-          requestId: msg.requestId,
-          method: 'tools.call',
+          __osBridge: BRIDGE, direction: 'gadget_to_host', instanceNonce: INSTANCE_NONCE,
+          gadgetId: GADGET_ID, requestId: msg.requestId, method: 'tools.call',
           params: { __toolActionReply: true, ok: false, error: err && err.message ? err.message : String(err) }
         }, '*');
       }
@@ -176,26 +153,21 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   });
 
   window.addEventListener('error', function(ev) {
+    if (isExtensionErrorSource(ev && ev.filename) || isExtensionErrorSource(ev && ev.error && ev.error.stack)) return;
     window.parent.postMessage({
-      __osBridge: BRIDGE,
-      direction: 'gadget_to_host',
-      instanceNonce: INSTANCE_NONCE,
-      gadgetId: GADGET_ID,
-      requestId: 'err_' + Date.now(),
-      method: 'runtime.error',
+      __osBridge: BRIDGE, direction: 'gadget_to_host', instanceNonce: INSTANCE_NONCE,
+      gadgetId: GADGET_ID, requestId: 'err_' + Date.now(), method: 'runtime.error',
       params: { message: ev.message || 'Unhandled script error inside Gadget' }
     }, '*');
   });
 
   window.addEventListener('unhandledrejection', function(ev) {
+    const stack = ev && ev.reason && ev.reason.stack ? String(ev.reason.stack) : '';
+    if (isExtensionErrorSource(stack)) return;
     const reason = ev.reason && ev.reason.message ? ev.reason.message : String(ev.reason || 'Unhandled promise rejection');
     window.parent.postMessage({
-      __osBridge: BRIDGE,
-      direction: 'gadget_to_host',
-      instanceNonce: INSTANCE_NONCE,
-      gadgetId: GADGET_ID,
-      requestId: 'rej_' + Date.now(),
-      method: 'runtime.error',
+      __osBridge: BRIDGE, direction: 'gadget_to_host', instanceNonce: INSTANCE_NONCE,
+      gadgetId: GADGET_ID, requestId: 'rej_' + Date.now(), method: 'runtime.error',
       params: { message: reason }
     }, '*');
   });
@@ -205,18 +177,24 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
     return sendRpc('ai.nano', { taskId: taskId, input: normalized }, 120000);
   };
 
+  const promptFn = function(input) {
+    const normalized = typeof input === 'string' ? { text: input } : (input || {});
+    return sendRpc('ai.prompt', { input: normalized }, 120000);
+  };
+
   const masterFn = function(taskId, input) {
     const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.master', { taskId: taskId, input: normalized }, 120000);
+    return sendRpc('ai.master', { taskId: taskId, input: normalized }, 180000);
   };
+
+  ${workerSnippet}
 
   const osSdk = Object.freeze({
     gadgetId: GADGET_ID,
-    ai: Object.freeze({ nano: nanoFn, run: nanoFn, master: masterFn }),
+    ai: Object.freeze({ nano: nanoFn, run: nanoFn, prompt: promptFn, master: masterFn }),
+    worker: Object.freeze({ create: createGadgetWorker }),
     bus: Object.freeze({
-      emit: function(topic, payload) {
-        return sendRpc('bus.emit', { topic: topic, payload: payload }, 5000);
-      },
+      emit: function(topic, payload) { return sendRpc('bus.emit', { topic: topic, payload: payload }, 5000); },
       on: function(topic, handler) {
         if (!busListeners.has(topic)) busListeners.set(topic, new Set());
         const set = busListeners.get(topic);
@@ -242,9 +220,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       }
     }),
     tools: Object.freeze({
-      call: function(toolName, args) {
-        return sendRpc('tools.call', { toolName: toolName, args: args || {} });
-      },
+      call: function(toolName, args) { return sendRpc('tools.call', { toolName: toolName, args: args || {} }); },
       onAction: function(actionName, handler) {
         toolActionHandlers.set(actionName, handler);
         return function unregister() { toolActionHandlers.delete(actionName); };

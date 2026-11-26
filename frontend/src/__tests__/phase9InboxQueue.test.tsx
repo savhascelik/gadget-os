@@ -16,12 +16,12 @@ import { DesktopShell } from '../desktop/DesktopShell';
 import {
   adaptIncomingPayloadToSchema,
   buildInjectedBridgeScript,
-  inferLegacyBusPayloadFieldsFromHtml,
   OsMeshBus,
   resolveEffectiveInboxSchema,
   RPC_BRIDGE_CHANNEL,
   ToolRegistry,
 } from '../runtime';
+import * as runtimeExports from '../runtime';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -168,29 +168,24 @@ describe('Phase 9 — LocalNanoScheduler, Universal $0 Schema Adapter & Window I
     expect(foreignAdapterSpy).toHaveBeenCalledTimes(1);
     expect(foreignAdapterSpy.mock.calls[0][0].fields).toEqual(quoteTargetSchema);
 
-    // Static general fallback inference on legacy htmlCode without inboxSchema
-    const legacyHtml = `
-      <script>
-        window.os.bus.on('quote.ready', function(payload) {
-          const who = payload.client || 'Guest';
-          const memo = payload.notes || '';
-          if (Array.isArray(payload.items)) {
-            payload.items.forEach(function(x) { return x; });
-          }
-        });
-      </script>
-    `;
-    const inferred = inferLegacyBusPayloadFieldsFromHtml(legacyHtml);
-    expect(inferred.map((f) => ({ name: f.name, type: f.type }))).toEqual([
-      { name: 'client', type: 'string' },
-      { name: 'notes', type: 'string' },
-      { name: 'items', type: 'object_array' },
-    ]);
+    // Path 3: Zero regex meddling when Gadget declares no inboxSchema -> delivers arbitrary payload untouched in 0ms!
+    expect('inferLegacyBusPayloadFieldsFromHtml' in runtimeExports).toBe(false);
+    const unconstrainedSchema = resolveEffectiveInboxSchema({});
+    expect(unconstrainedSchema).toEqual([]);
 
-    const fallbackPlain = resolveEffectiveInboxSchema({ htmlCode: '<textarea id="plain"></textarea>' });
-    expect(fallbackPlain).toEqual([
-      { name: 'text', type: 'string', description: 'Primary message text or summary', required: true },
-    ]);
+    const passthroughSpy = vi.fn();
+    const untouched = await adaptIncomingPayloadToSchema(
+      { customStreamBatch: [{ author: 'Ece', text: 'Harika!' }], frameIndex: 42 },
+      unconstrainedSchema,
+      { nanoRunner: passthroughSpy }
+    );
+    expect(untouched.mode).toBe('direct_match');
+    expect(untouched.latencyMs).toBe(0);
+    expect(untouched.adaptedData).toEqual({
+      customStreamBatch: [{ author: 'Ece', text: 'Harika!' }],
+      frameIndex: 42,
+    });
+    expect(passthroughSpy).toHaveBeenCalledTimes(0);
   });
 
   it('T-27: executes injected window.os.inbox.onReceive, window.os.outbox.send, and textarea fallback cleanly', async () => {

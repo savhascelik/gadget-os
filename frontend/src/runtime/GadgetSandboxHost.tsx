@@ -274,10 +274,10 @@ export const GadgetSandboxHost = forwardRef<GadgetSandboxHandle, GadgetSandboxHo
             data-sandbox-mode={isolatedUrl ? 'isolated-origin' : 'srcdoc'}
             sandbox={
               isolatedUrl
-                ? 'allow-scripts allow-same-origin allow-downloads allow-modals'
-                : 'allow-scripts allow-downloads'
+                ? 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals'
+                : 'allow-scripts allow-forms allow-downloads'
             }
-            allow="display-capture *; camera *; microphone *; clipboard-write *; fullscreen *"
+            allow="display-capture *; camera *; microphone *; clipboard-read *; clipboard-write *; autoplay *; fullscreen *"
             src={isolatedUrl ?? undefined}
             srcDoc={isolatedUrl ? undefined : srcDoc}
             onLoad={isolatedUrl ? () => pushMountHtml() : undefined}

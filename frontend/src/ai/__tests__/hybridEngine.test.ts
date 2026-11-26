@@ -9,13 +9,15 @@ import {
   runGlobalCodeMode,
   runMasterTask,
   runNanoTask,
+  runAdHocNanoPrompt,
   setModelProviderForTesting,
   warmupOnDeviceModel,
   buildFirebaseResponseSchema,
   buildJsonSchemaConstraint,
-  pruneDeadNanoTaskFields,
+  hasUnconstrainedObjectField,
   type NanoTaskSpec,
 } from '../index';
+import * as aiModuleExports from '../index';
 import { ToolRegistry } from '../../runtime/toolRegistry';
 
 const TEST_ENV = parseFrontendEnv({
@@ -149,7 +151,7 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     const hybridParam = capturedParams[0] as HybridParams;
     expect(hybridParam.mode).toBe(InferenceMode.ONLY_IN_CLOUD);
     expect(hybridParam.inCloudParams?.model).toBe('gemini-3.8-flash');
-    expect(compiled.gadget.nanoTasks[0].fields).toHaveLength(6);
+    expect(compiled.gadget.nanoTasks[0].fields).toHaveLength(9);
     expect(compiled.gadget.version).toBe(1);
   });
 
@@ -385,57 +387,108 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     expect(emittedEvents[0].topic).toBe('workflow.completed');
   });
 
-  it('prunes unreferenced array bloat during v1->v2 refinement while preserving dynamic data consumers and bounding maxItems', () => {
-    const rawTasks: NanoTaskSpec[] = [
-      {
-        id: 'generate_lesson',
-        label: 'Generate Lesson',
-        modality: 'text',
-        instruction: 'Generate title and activities.',
-        fields: [
-          { name: 'topicTitle', type: 'string', description: 'Short title', required: true },
-          { name: 'targetGoal', type: 'string', description: 'Learning goal', required: true },
-          {
-            name: 'unusedLegacyActivities',
-            type: 'object_array',
-            description: 'Obsolete v1 array',
-            required: true,
-            itemFields: [
-              { name: 'a', type: 'string', description: 'a' },
-              { name: 'b', type: 'string', description: 'b' },
-              { name: 'c', type: 'string', description: 'c' },
-              { name: 'd', type: 'string', description: 'd' },
-              { name: 'e', type: 'string', description: 'e' },
-            ],
-          },
-        ],
-      },
-    ];
+  it('enforces Zero Code Meddling: preserves all Architect fields, leaves unspecified object_array items open (zero fake label), declares multimodal image input on LanguageModel.create without languages:[en], and supports runAdHocNanoPrompt', async () => {
+    expect('pruneDeadNanoTaskFields' in aiModuleExports).toBe(false);
 
-    // Case 1: htmlCode explicitly reads topicTitle & targetGoal, never references unusedLegacyActivities -> pruned!
-    const pruned = pruneDeadNanoTaskFields(
-      rawTasks,
-      '<script>el.textContent = res.data.topicTitle + res.data.targetGoal;</script>',
-      6
-    );
-    expect(pruned[0].fields.map((f) => f.name)).toEqual(['topicTitle', 'targetGoal']);
-
-    // Case 2: htmlCode has English word "topicTitle" in HTML <h1>, while <script> inspects Object.values(res.data) -> nothing pruned!
-    const preserved = pruneDeadNanoTaskFields(
-      rawTasks,
-      '<h1>topicTitle</h1><script>const vals = Object.values(res.data); window.os.bus.emit("lesson.ready", vals);</script>',
-      6
-    );
-    expect(preserved[0].fields).toHaveLength(3);
-
-    // Case 3: JSON schema constraint supports up to maxItems=20 and <=8 itemFields without silent 4-field truncation
-    const constraint = buildJsonSchemaConstraint(rawTasks[0].fields, { maxFields: 6 }) as {
-      properties: Record<string, { maxItems?: number; items?: { properties?: Record<string, unknown> } }>;
+    // 1. Open object_array without itemFields -> items: { type: 'object' }, ZERO fake 'label', ZERO maxItems cap
+    const streamTask: NanoTaskSpec = {
+      id: 'ocr_chat_stream',
+      label: 'OCR Live Chat',
+      modality: 'image_and_text',
+      instruction: 'Extract author, text, and intent for every visible chat line.',
+      fields: [
+        {
+          name: 'messages',
+          type: 'object_array',
+          description: 'Visible chat messages',
+          required: true,
+        },
+      ],
     };
-    expect(constraint.properties.unusedLegacyActivities.maxItems).toBe(20);
-    expect(
-      Object.keys(constraint.properties.unusedLegacyActivities.items?.properties ?? {})
-    ).toHaveLength(5);
+
+    expect(hasUnconstrainedObjectField(streamTask.fields)).toBe(true);
+    const openConstraint = buildJsonSchemaConstraint(streamTask.fields) as {
+      properties: { messages: { maxItems?: number; items: Record<string, unknown> } };
+    };
+    expect(openConstraint.properties.messages.maxItems).toBeUndefined();
+    expect(openConstraint.properties.messages.items).toEqual({ type: 'object' });
+    expect(openConstraint.properties.messages.items.properties).toBeUndefined();
+
+    // 2. Explicit object_array WITH itemFields -> preserves all fields without 4/6/8 truncation
+    const explicitConstraint = buildJsonSchemaConstraint([
+      {
+        name: 'rows',
+        type: 'object_array',
+        description: 'Table rows',
+        itemFields: Array.from({ length: 10 }, (_, idx) => ({
+          name: `col_${idx}`,
+          type: 'string' as const,
+          description: `Column ${idx}`,
+        })),
+      },
+    ]) as {
+      properties: { rows: { items: { properties: Record<string, unknown> } } };
+    };
+    expect(Object.keys(explicitConstraint.properties.rows.items.properties)).toHaveLength(10);
+
+    // 3. Direct Chrome window.LanguageModel multimodal call passes expectedInputs:[text, image] with ZERO hardcoded languages:['en']
+    const createSpy = vi.fn().mockResolvedValue({
+      prompt: vi.fn().mockResolvedValue(
+        JSON.stringify({
+          messages: [{ author: 'Savas', text: 'Yayin harika gidiyor', intent: 'feedback' }],
+        })
+      ),
+      destroy: vi.fn(),
+    });
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: createSpy,
+    };
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'Content-Type': 'image/png' } })
+    ) as unknown as typeof fetch;
+
+    try {
+      const streamRes = await runNanoTask<{
+        messages: Array<{ author: string; text: string; intent: string }>;
+      }>(
+        streamTask,
+        {
+          text: 'Extract visible chat lines.',
+          imageBase64:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        },
+        { cfg: parseFrontendEnv({ VITE_APP_NAME: 'PureBridgeOS' }) }
+      );
+
+      expect(streamRes.source).toBe('on_device');
+      expect(streamRes.data.messages[0]).toEqual({
+        author: 'Savas',
+        text: 'Yayin harika gidiyor',
+        intent: 'feedback',
+      });
+      const createOpts = createSpy.mock.calls[0][0];
+      expect(createOpts.expectedInputs).toEqual([{ type: 'text' }, { type: 'image' }]);
+      expect(JSON.stringify(createOpts)).not.toContain('"languages"');
+
+      // 4. Ad-hoc runtime prompt (window.os.ai.prompt) works with custom schema or free text
+      (globalThis as Record<string, unknown>).LanguageModel = {
+        availability: vi.fn().mockResolvedValue('available'),
+        create: vi.fn().mockResolvedValue({
+          prompt: vi.fn().mockResolvedValue('Serbest metin ozeti tamamlandi.'),
+          destroy: vi.fn(),
+        }),
+      };
+      const adHocRes = await runAdHocNanoPrompt<{ text: string }>(
+        { systemPrompt: 'Ozetle.', text: 'Uzun toplanti notlari...' },
+        { cfg: parseFrontendEnv({ VITE_APP_NAME: 'PureBridgeOS' }) }
+      );
+      expect(adHocRes.data.text).toBe('Serbest metin ozeti tamamlandi.');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   it('maps compiled tool parameters into inputSchema and backfills registered tools for non-English (Turkish) Code Mode prompts', async () => {

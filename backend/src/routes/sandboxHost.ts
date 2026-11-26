@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 
 export const SANDBOX_HOST_CSP =
-  "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob: mediastream:; font-src data:; worker-src blob:; connect-src 'none'";
+  "default-src 'none'; script-src 'self' 'unsafe-inline' blob: 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob: mediastream:; font-src data:; worker-src 'self' blob:; connect-src 'none'";
 
 export const SANDBOX_PERMISSIONS_POLICY =
-  'display-capture=*, camera=*, microphone=*, clipboard-write=*, fullscreen=*';
+  'display-capture=*, camera=*, microphone=*, clipboard-read=*, clipboard-write=*, autoplay=*, fullscreen=*';
 
 function sanitizeIdentifier(raw: string | undefined, fallback: string): string {
   if (!raw) return fallback;

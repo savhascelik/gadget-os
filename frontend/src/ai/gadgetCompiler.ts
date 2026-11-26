@@ -1,4 +1,4 @@
-import { InferenceMode, ThinkingLevel } from 'firebase/ai';
+import { InferenceMode } from 'firebase/ai';
 import { assertActiveGeminiModel, type FrontendEnv } from '../config/env';
 import { getEffectiveEnv } from '../config/runtimeKeys';
 import { executeHybridCloudGeneration } from './cloudBridge';
@@ -23,63 +23,6 @@ export interface CompileGadgetResult {
   gadget: GadgetSpec;
   synthesizedGlobalTools: DeclaredToolSpec[];
   latencyMs: number;
-}
-
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function extractInlineScriptSource(htmlCode: string): string {
-  const scripts: string[] = [];
-  const re = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(htmlCode)) !== null) {
-    if (m[1]) scripts.push(m[1]);
-  }
-  return scripts.length > 0 ? scripts.join('\n') : htmlCode;
-}
-
-/**
- * Prunes unreferenced array/object_array schema fields when inline <script> explicitly reads
- * sibling fields by property name, preventing obsolete v1 schema bloat during refinement.
- */
-export function pruneDeadNanoTaskFields(
-  nanoTasks: NanoTaskSpec[],
-  htmlCode: string,
-  maxFields: number
-): NanoTaskSpec[] {
-  const scriptOnly = extractInlineScriptSource(htmlCode);
-  const usesDynamicObjectInspection =
-    /\bObject\.(?:keys|values|entries)\s*\(|\bJSON\.stringify\s*\(\s*[a-zA-Z_$][a-zA-Z0-9_$]*\.data\b/.test(
-      scriptOnly
-    );
-
-  return nanoTasks.map((nt) => {
-    const bounded = (nt.fields ?? []).slice(0, maxFields);
-    if (bounded.length <= 1 || !scriptOnly.trim() || usesDynamicObjectInspection) {
-      return { ...nt, fields: bounded };
-    }
-    const referencedFlags = bounded.map((f) =>
-      new RegExp(`(?:\\.|\\[['"\`])${escapeRegExp(f.name)}\\b|\\b${escapeRegExp(f.name)}\\b`).test(
-        scriptOnly
-      )
-    );
-    const hasExplicitFieldAccess = referencedFlags.some(Boolean);
-    if (!hasExplicitFieldAccess) {
-      return { ...nt, fields: bounded };
-    }
-    const pruned = bounded.filter((field, idx) => {
-      if (referencedFlags[idx]) return true;
-      if (field.type === 'object_array' || field.type === 'string_array') {
-        return false;
-      }
-      return true;
-    });
-    return {
-      ...nt,
-      fields: pruned.length > 0 ? pruned : bounded.slice(0, 1),
-    };
-  });
 }
 
 type RawCompiledTool = Omit<DeclaredToolSpec, 'inputSchema'> & {
@@ -147,9 +90,6 @@ export async function compileGadgetWithMaster(
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema,
-          thinkingConfig: {
-            thinkingLevel: modelId.includes('lite') ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-          },
         },
       },
     }),
@@ -173,12 +113,6 @@ export async function compileGadgetWithMaster(
     htmlCode: string;
   };
 
-  const normalizedNanoTasks: NanoTaskSpec[] = pruneDeadNanoTaskFields(
-    raw.nanoTasks ?? [],
-    raw.htmlCode ?? '',
-    cfg.maxNanoSchemaFields
-  );
-
   const normalizedDeclaredTools: DeclaredToolSpec[] = (raw.declaredTools ?? []).map(
     normalizeCompiledTool
   );
@@ -187,6 +121,7 @@ export async function compileGadgetWithMaster(
     normalizeCompiledTool
   );
 
+  // Zero post-compile meddling: preserve Architect-declared schemas and code verbatim
   const gadget: GadgetSpec = {
     id: options.currentGadget?.id ?? `gad_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
     slug:
@@ -200,18 +135,14 @@ export async function compileGadgetWithMaster(
     iconName: raw.iconName || 'Box',
     version: options.currentGadget ? options.currentGadget.version + 1 : 1,
     windowSize: {
-      width: Math.min(960, Math.max(460, raw.windowWidth ?? 680)),
-      height: Math.min(760, Math.max(380, raw.windowHeight ?? 520)),
+      width: Math.min(1440, Math.max(360, raw.windowWidth ?? 760)),
+      height: Math.min(1000, Math.max(300, raw.windowHeight ?? 560)),
     },
-    nanoTasks: normalizedNanoTasks,
+    nanoTasks: raw.nanoTasks ?? [],
     masterTasks: raw.masterTasks ?? [],
     declaredTools: normalizedDeclaredTools,
-    ...(raw.inboxSchema?.length
-      ? { inboxSchema: raw.inboxSchema.slice(0, cfg.maxNanoSchemaFields) }
-      : {}),
-    ...(raw.outboxSchema?.length
-      ? { outboxSchema: raw.outboxSchema.slice(0, cfg.maxNanoSchemaFields) }
-      : {}),
+    ...(raw.inboxSchema?.length ? { inboxSchema: raw.inboxSchema } : {}),
+    ...(raw.outboxSchema?.length ? { outboxSchema: raw.outboxSchema } : {}),
     architectSummary: raw.architectSummary,
     htmlCode: raw.htmlCode,
   };

@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GadgetSpec } from '../../ai/gadgetSpec';
 import {
+  buildInjectedBridgeScript,
   buildIsolatedGadgetSandboxUrl,
   buildSandboxedGadgetSrcDoc,
   dispatchGadgetRpcCall,
@@ -120,7 +121,7 @@ describe('Strict CSP, Anti-Slop CSS & Iframe Document Builder', () => {
     expect(iframe.getAttribute('allow')).toContain('camera *');
     expect(iframe.getAttribute('allow')).toContain('microphone *');
     expect(STRICT_GADGET_CSP).toContain('media-src data: blob: mediastream:');
-    expect(STRICT_GADGET_CSP).toContain('worker-src blob:');
+    expect(STRICT_GADGET_CSP).toContain("worker-src 'self' blob:");
 
     // Verify Gadget's declared tool was automatically registered in Central Tool Registry
     expect(registry.hasTool('notes.addItem')).toBe(true);
@@ -523,7 +524,7 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
       'http://127.0.0.1:8787/sandbox/gadgets/gad_test_1?v=1&nonce=nonce_iso_boot_1&theme=dark'
     );
     expect(iframe.getAttribute('sandbox')).toBe(
-      'allow-scripts allow-same-origin allow-downloads allow-modals'
+      'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals'
     );
     expect(iframe.getAttribute('srcdoc')).toBeNull();
 
@@ -558,5 +559,171 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
 
     postSpy.mockRestore();
     meshBus.close();
+  });
+
+  it('unlocks WebAssembly CSP, filters 3rd-party browser extension errors, and executes window.os.worker.create + window.os.ai.prompt end-to-end', async () => {
+    expect(STRICT_GADGET_CSP).toContain("'wasm-unsafe-eval'");
+    expect(STRICT_GADGET_CSP).toContain("worker-src 'self' blob:");
+    expect(STRICT_GADGET_CSP).toContain("connect-src 'none'");
+
+    const bridgeCode = buildInjectedBridgeScript('gad_worker_demo', 'nonce_worker_1');
+    const hostMessages: Array<Record<string, unknown>> = [];
+    const winListeners = new Map<string, Array<(ev: unknown) => unknown>>();
+
+    // In-memory Worker polyfill for jsdom executing the exact generated Blob worker source!
+    const blobSources = new Map<string, string>();
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    let blobSeq = 0;
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      const url = `blob:http://127.0.0.1:8787/test_${++blobSeq}`;
+      // Store text synchronously from FakeBlob below
+      blobSources.set(url, (blob as unknown as { __src?: string }).__src ?? '');
+      return url;
+    };
+    URL.revokeObjectURL = (url: string) => {
+      blobSources.delete(url);
+    };
+
+    class FakeBlob {
+      public readonly __src: string;
+      constructor(parts: unknown[]) {
+        this.__src = parts.map((p) => String(p)).join('');
+      }
+    }
+
+    class FakeWorker {
+      private uiListeners: Array<(ev: { data: unknown }) => void> = [];
+      private workerListeners: Array<(ev: { data: unknown }) => void> = [];
+      public terminated = false;
+
+      constructor(blobUrl: string) {
+        const src = blobSources.get(blobUrl) ?? '';
+        const selfScope: Record<string, unknown> = {
+          postMessage: (data: unknown) => {
+            if (this.terminated) return;
+            queueMicrotask(() => {
+              this.uiListeners.forEach((fn) => fn({ data }));
+            });
+          },
+          addEventListener: (type: string, fn: (ev: { data: unknown }) => void) => {
+            if (type === 'message') this.workerListeners.push(fn);
+          },
+        };
+        selfScope.self = selfScope;
+        new Function('self', src)(selfScope);
+      }
+
+      addEventListener(type: string, fn: (ev: { data: unknown }) => void) {
+        if (type === 'message') this.uiListeners.push(fn);
+      }
+
+      postMessage(data: unknown) {
+        if (this.terminated) return;
+        queueMicrotask(() => {
+          this.workerListeners.forEach((fn) => fn({ data }));
+        });
+      }
+
+      terminate() {
+        this.terminated = true;
+      }
+    }
+
+    const fakeWin: Record<string, unknown> = {
+      parent: {
+        postMessage: (msg: Record<string, unknown>) => {
+          hostMessages.push(msg);
+          if (msg.method === 'ai.prompt') {
+            queueMicrotask(() => {
+              (winListeners.get('message') ?? []).forEach((fn) =>
+                fn({
+                  data: {
+                    __osBridge: RPC_BRIDGE_CHANNEL,
+                    direction: 'host_to_gadget',
+                    instanceNonce: 'nonce_worker_1',
+                    requestId: msg.requestId,
+                    eventType: 'rpc_response',
+                    ok: true,
+                    result: { data: { summary: 'Nano from Worker' }, source: 'on_device', latencyMs: 12 },
+                  },
+                })
+              );
+            });
+          }
+        },
+      },
+      addEventListener: (type: string, fn: (ev: unknown) => unknown) => {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type)!.push(fn);
+      },
+    };
+    const fakeDoc = {
+      documentElement: { setAttribute: vi.fn(), classList: { toggle: vi.fn() } },
+      querySelector: () => null,
+    };
+
+    try {
+      new Function('window', 'document', 'Blob', 'URL', 'Worker', bridgeCode)(
+        fakeWin,
+        fakeDoc,
+        FakeBlob,
+        URL,
+        FakeWorker
+      );
+
+      // 1. Browser extension errors (e.g. MetaMask chrome-extension://.../inpage.js) are ignored, while real Gadget errors report
+      (winListeners.get('unhandledrejection') ?? []).forEach((fn) =>
+        fn({
+          reason: {
+            message: 'Failed to connect to MetaMask',
+            stack: 'Error: Failed to connect to MetaMask\n    at Object.connect (chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/inpage.js:9:6166)',
+          },
+        })
+      );
+      expect(hostMessages.filter((m) => m.method === 'runtime.error')).toHaveLength(0);
+
+      (winListeners.get('error') ?? []).forEach((fn) =>
+        fn({ message: 'ReferenceError: badVar is not defined', filename: 'http://127.0.0.1:8787/sandbox/gadgets/gad_worker_demo' })
+      );
+      expect(hostMessages.filter((m) => m.method === 'runtime.error')).toHaveLength(1);
+
+      // 2. window.os.worker.create executes background methods, streams events to UI, and proxies ctx.os.ai.prompt!
+      const os = fakeWin.os as {
+        worker: {
+          create: (spec: Record<string, unknown>) => {
+            call: (method: string, payload: unknown, transfer?: unknown[]) => Promise<unknown>;
+            on: (ev: string, cb: (data: unknown) => void) => () => void;
+            terminate: () => void;
+          };
+        };
+      };
+
+      const workerEvents: unknown[] = [];
+      const bgWorker = os.worker.create({
+        async analyzeStreamChunk(
+          payload: { numbers: number[]; note: string },
+          ctx: { emit: (e: string, d: unknown) => void; os: { ai: { prompt: (i: unknown) => Promise<{ data: { summary: string } }> } } }
+        ) {
+          const sum = payload.numbers.reduce((a, b) => a + b, 0);
+          ctx.emit('chunk_progress', { sum });
+          const aiRes = await ctx.os.ai.prompt({ text: payload.note });
+          return { sum, summary: aiRes.data.summary };
+        },
+      });
+
+      bgWorker.on('chunk_progress', (d) => workerEvents.push(d));
+      const workerResult = await bgWorker.call('analyzeStreamChunk', {
+        numbers: [10, 20, 30],
+        note: 'Live stream chat chunk',
+      });
+
+      expect(workerEvents).toEqual([{ sum: 60 }]);
+      expect(workerResult).toEqual({ sum: 60, summary: 'Nano from Worker' });
+      bgWorker.terminate();
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 });

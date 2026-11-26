@@ -221,18 +221,18 @@ export async function callFirebaseAiLogicGenerateContent(
   systemInstruction: string | undefined,
   prompt: string,
   responseJsonSchema: Record<string, unknown> | undefined,
-  inlineImage?: UpstreamInlineImage
+  inlineImage?: UpstreamInlineImage,
+  minimalThinking = false
 ): Promise<{ ok: true; data: UpstreamAiResult } | { ok: false; status: number }> {
   const appCheckToken = await resolveFirebaseAppCheckToken(fetchImpl, cfg);
   const url = `https://firebasevertexai.googleapis.com/v1beta/projects/${encodeURIComponent(
     cfg.firebaseProjectId
   )}/models/${encodeURIComponent(targetModel)}:generateContent`;
 
-  const generationConfig: Record<string, unknown> = {
-    thinkingConfig: {
-      thinkingLevel: targetModel.toLowerCase().includes('lite') ? 'MINIMAL' : 'LOW',
-    },
-  };
+  const generationConfig: Record<string, unknown> = {};
+  if (minimalThinking || targetModel.toLowerCase().includes('lite')) {
+    generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+  }
   if (responseJsonSchema) {
     generationConfig.responseMimeType = 'application/json';
     generationConfig.responseSchema = responseJsonSchema;

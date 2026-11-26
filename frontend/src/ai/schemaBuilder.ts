@@ -8,6 +8,13 @@ export interface SchemaBuildOptions {
   maxFields?: number;
 }
 
+export function hasUnconstrainedObjectField(fields: GadgetSchemaField[]): boolean {
+  if (fields.length === 0) return true;
+  return fields.some(
+    (field) => field.type === 'object_array' && (!field.itemFields || field.itemFields.length === 0)
+  );
+}
+
 function toScalarFirebaseSchema(
   type: 'string' | 'number' | 'integer' | 'boolean',
   description: string,
@@ -33,13 +40,13 @@ export function buildFirebaseResponseSchema(
   fields: GadgetSchemaField[],
   options: SchemaBuildOptions = {}
 ): ObjectSchema {
-  const maxFields = options.maxFields ?? 6;
-  const boundedFields = fields.slice(0, maxFields);
+  const effectiveFields =
+    typeof options.maxFields === 'number' ? fields.slice(0, options.maxFields) : fields;
 
   const properties: Record<string, TypedSchema> = {};
   const optionalProperties: string[] = [];
 
-  for (const field of boundedFields) {
+  for (const field of effectiveFields) {
     if (field.type === 'string_array') {
       properties[field.name] = Schema.array({
         description: field.description,
@@ -48,11 +55,7 @@ export function buildFirebaseResponseSchema(
     } else if (field.type === 'object_array') {
       const subProps: Record<string, TypedSchema> = {};
       const subOptional: string[] = [];
-      for (const sub of (
-        field.itemFields ?? [
-          { name: 'label', type: 'string' as const, description: 'Item label', required: true },
-        ]
-      ).slice(0, 8)) {
+      for (const sub of field.itemFields ?? []) {
         subProps[sub.name] = toScalarFirebaseSchema(sub.type, sub.description, sub.enumValues);
         if (sub.required === false) {
           subOptional.push(sub.name);
@@ -99,51 +102,54 @@ export function buildJsonSchemaConstraint(
   fields: GadgetSchemaField[],
   options: SchemaBuildOptions = {}
 ): Record<string, unknown> {
-  const maxFields = options.maxFields ?? 6;
-  const boundedFields = fields.slice(0, maxFields);
+  const effectiveFields =
+    typeof options.maxFields === 'number' ? fields.slice(0, options.maxFields) : fields;
 
   const properties: Record<string, Record<string, unknown>> = {};
   const required: string[] = [];
 
-  for (const field of boundedFields) {
+  for (const field of effectiveFields) {
     if (field.type === 'string_array') {
       properties[field.name] = {
         type: 'array',
         description: field.description,
-        maxItems: 25,
         items: { type: 'string' },
       };
     } else if (field.type === 'object_array') {
-      const itemProperties: Record<string, Record<string, unknown>> = {};
-      const itemRequired: string[] = [];
-      for (const sub of (
-        field.itemFields ?? [
-          { name: 'label', type: 'string' as const, description: 'Item label', required: true },
-        ]
-      ).slice(0, 8)) {
-        const subSchema: Record<string, unknown> = {
-          type: sub.type,
-          description: sub.description,
+      if (field.itemFields && field.itemFields.length > 0) {
+        const itemProperties: Record<string, Record<string, unknown>> = {};
+        const itemRequired: string[] = [];
+        for (const sub of field.itemFields) {
+          const subSchema: Record<string, unknown> = {
+            type: sub.type,
+            description: sub.description,
+          };
+          if (sub.type === 'string' && sub.enumValues && sub.enumValues.length > 0) {
+            subSchema.enum = sub.enumValues;
+          }
+          itemProperties[sub.name] = subSchema;
+          if (sub.required !== false) {
+            itemRequired.push(sub.name);
+          }
+        }
+        properties[field.name] = {
+          type: 'array',
+          description: field.description,
+          items: {
+            type: 'object',
+            properties: itemProperties,
+            required: itemRequired,
+            additionalProperties: false,
+          },
         };
-        if (sub.type === 'string' && sub.enumValues && sub.enumValues.length > 0) {
-          subSchema.enum = sub.enumValues;
-        }
-        itemProperties[sub.name] = subSchema;
-        if (sub.required !== false) {
-          itemRequired.push(sub.name);
-        }
+      } else {
+        // Zero fake field injection: allow free-form object items matching Gadget instruction
+        properties[field.name] = {
+          type: 'array',
+          description: field.description,
+          items: { type: 'object' },
+        };
       }
-      properties[field.name] = {
-        type: 'array',
-        description: field.description,
-        maxItems: 20,
-        items: {
-          type: 'object',
-          properties: itemProperties,
-          required: itemRequired,
-          additionalProperties: false,
-        },
-      };
     } else {
       const prop: Record<string, unknown> = {
         type: field.type,
@@ -175,6 +181,6 @@ export function buildJsonSchemaConstraint(
     type: 'object',
     properties,
     required,
-    additionalProperties: false,
+    additionalProperties: effectiveFields.length > 0 ? false : true,
   };
 }

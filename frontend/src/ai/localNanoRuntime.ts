@@ -49,8 +49,8 @@ export async function probeLocalNanoAvailability(): Promise<LocalNanoAvailabilit
   }
   try {
     const status = await directLM.availability({
-      expectedInputs: [{ type: 'text', languages: ['en'] }],
-      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      expectedInputs: [{ type: 'text' }],
+      expectedOutputs: [{ type: 'text' }],
     });
     if (status === 'available' || status === 'readily') return 'available';
     if (status === 'downloadable' || status === 'after-download') return 'downloadable';
@@ -113,8 +113,8 @@ export async function warmupOnDeviceModel(
       return { ready: false, provider: 'unavailable', availability: 'unavailable' };
     }
     const session = await directLM.create({
-      expectedInputs: [{ type: 'text', languages: ['en'] }],
-      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      expectedInputs: [{ type: 'text' }],
+      expectedOutputs: [{ type: 'text' }],
       monitor: (m) => {
         m.addEventListener('downloadprogress', (e) => {
           const pct = Math.max(0, Math.min(100, Math.round((e.loaded ?? 0) * 100)));

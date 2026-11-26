@@ -45,7 +45,8 @@ export const WindowInboxDrawer: React.FC<WindowInboxDrawerProps> = (props) => {
   const isLight = theme === 'light';
   const visibleItems = items.filter((it) => it.status !== 'dismissed');
   const hasResolved = visibleItems.some((it) => it.status === 'delivered' || it.status === 'error');
-  const schemaSummary = effectiveSchema.map((f) => f.name).join(', ');
+  const schemaSummary =
+    effectiveSchema.length > 0 ? effectiveSchema.map((f) => f.name).join(', ') : 'unconstrained JSON';
 
   const modeBtnCls = autoProcess
     ? isLight ? 'border-emerald-600/40 bg-emerald-600/12 text-[#059669]' : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'

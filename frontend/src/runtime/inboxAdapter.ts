@@ -26,122 +26,10 @@ export interface AdaptInboxOptions {
   ) => Promise<InferenceExecutionResult>;
 }
 
-const IGNORED_JS_PROPS = new Set([
-  'length',
-  'toString',
-  'valueOf',
-  'hasOwnProperty',
-  'slice',
-  'trim',
-  'map',
-  'forEach',
-  'filter',
-  'reduce',
-  'some',
-  'every',
-]);
-
-function escapeReg(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function extractBalancedBlock(source: string, startBraceIndex: number): string {
-  let depth = 0;
-  for (let i = startBraceIndex; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === '{') depth += 1;
-    else if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) return source.slice(startBraceIndex, i + 1);
-    }
-  }
-  return source.slice(startBraceIndex);
-}
-
-export function inferLegacyBusPayloadFieldsFromHtml(htmlCode: string): GadgetSchemaField[] {
-  if (!htmlCode || !htmlCode.includes('bus.on')) return [];
-
-  const listenerStartRe =
-    /os\.bus\.on\s*\(\s*['"`][^'"`]+['"`]\s*,\s*(?:async\s+)?(?:function\s*\(\s*([a-zA-Z_$][a-zA-Z0-9_$]*)|\(\s*([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\s*,[^)]*)?\)\s*=>|([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=>)/g;
-
-  const discovered = new Map<string, GadgetSchemaField>();
-  let match: RegExpExecArray | null;
-
-  while ((match = listenerStartRe.exec(htmlCode)) !== null) {
-    const paramName = match[1] ?? match[2] ?? match[3];
-    if (!paramName) continue;
-
-    const afterHeader = htmlCode.indexOf('{', match.index + match[0].length - 1);
-    const body =
-      afterHeader !== -1 && afterHeader - (match.index + match[0].length) < 40
-        ? extractBalancedBlock(htmlCode, afterHeader)
-        : htmlCode.slice(match.index + match[0].length, match.index + match[0].length + 400);
-
-    const safeParam = escapeReg(paramName);
-    const propRe = new RegExp(`\\b${safeParam}\\.([a-zA-Z_$][a-zA-Z0-9_$]*)`, 'g');
-    let pm: RegExpExecArray | null;
-
-    while ((pm = propRe.exec(body)) !== null) {
-      const prop = pm[1];
-      if (!prop || IGNORED_JS_PROPS.has(prop) || discovered.has(prop)) continue;
-      if (discovered.size >= 6) break;
-
-      const safeProp = escapeReg(prop);
-      const isArray = new RegExp(
-        `Array\\.isArray\\s*\\(\\s*${safeParam}\\.${safeProp}\\s*\\)|\\b${safeParam}\\.${safeProp}\\.(?:forEach|map|filter|reduce|some)\\b`
-      ).test(body);
-      const isNumeric =
-        !isArray &&
-        new RegExp(
-          `(?:Number|parseFloat|parseInt)\\s*\\(\\s*${safeParam}\\.${safeProp}\\b|typeof\\s+${safeParam}\\.${safeProp}\\s*===\\s*['"]number['"]`
-        ).test(body);
-      const isBoolean =
-        !isArray &&
-        !isNumeric &&
-        new RegExp(`typeof\\s+${safeParam}\\.${safeProp}\\s*===\\s*['"]boolean['"]`).test(body);
-
-      if (isArray) {
-        discovered.set(prop, {
-          name: prop,
-          type: 'object_array',
-          description: `Inferred array field "${prop}" from bus handler`,
-          required: true,
-          itemFields: [
-            { name: 'label', type: 'string', description: 'Item description', required: true },
-          ],
-        });
-      } else {
-        discovered.set(prop, {
-          name: prop,
-          type: isNumeric ? 'number' : isBoolean ? 'boolean' : 'string',
-          description: `Inferred field "${prop}" from bus handler`,
-          required: true,
-        });
-      }
-    }
-  }
-
-  return Array.from(discovered.values());
-}
-
 export function resolveEffectiveInboxSchema(
-  gadget: Pick<GadgetSpec, 'inboxSchema' | 'htmlCode'>
+  gadget: Pick<GadgetSpec, 'inboxSchema'>
 ): GadgetSchemaField[] {
-  if (gadget.inboxSchema && gadget.inboxSchema.length > 0) {
-    return gadget.inboxSchema;
-  }
-  const inferred = inferLegacyBusPayloadFieldsFromHtml(gadget.htmlCode);
-  if (inferred.length > 0) {
-    return inferred;
-  }
-  return [
-    {
-      name: 'text',
-      type: 'string',
-      description: 'Primary message text or summary',
-      required: true,
-    },
-  ];
+  return gadget.inboxSchema && gadget.inboxSchema.length > 0 ? gadget.inboxSchema : [];
 }
 
 function matchesScalarType(
@@ -166,7 +54,7 @@ export function isDirectSchemaMatch(
   if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
     return false;
   }
-  if (targetSchema.length === 0) return false;
+  if (targetSchema.length === 0) return true;
 
   const record = rawPayload as Record<string, unknown>;
   let matchedAtLeastOneKey = false;
@@ -209,6 +97,15 @@ export async function adaptIncomingPayloadToSchema(
   targetSchema: GadgetSchemaField[],
   options: AdaptInboxOptions = {}
 ): Promise<AdaptInboxResult> {
+  // When a Gadget declares no inboxSchema, deliver the incoming payload untouched (zero meddling)
+  if (targetSchema.length === 0) {
+    if (rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)) {
+      return { adaptedData: rawPayload as Record<string, unknown>, mode: 'direct_match', latencyMs: 0 };
+    }
+    const textVal = typeof rawPayload === 'string' ? rawPayload : JSON.stringify(rawPayload ?? '');
+    return { adaptedData: { text: textVal, value: rawPayload }, mode: 'direct_match', latencyMs: 0 };
+  }
+
   if (isDirectSchemaMatch(rawPayload, targetSchema)) {
     return { adaptedData: rawPayload, mode: 'direct_match', latencyMs: 0 };
   }

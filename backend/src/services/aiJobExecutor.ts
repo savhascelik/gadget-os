@@ -83,7 +83,8 @@ export async function executePreparedCloudAi(
             prep.systemInstruction,
             prep.prompt,
             prep.responseJsonSchema,
-            prep.inlineImage
+            prep.inlineImage,
+            prep.taskType === 'nano_fallback' || prep.taskType === 'generate_svg_icon'
           );
 
       if (upstream.ok) break;
