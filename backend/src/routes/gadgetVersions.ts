@@ -141,7 +141,9 @@ export function attachGadgetVersionAndForkRoutes(
         now
       );
 
-    upsertGadgetVersion(db, forkedId, 1, forkedSpec, now);
+    upsertGadgetVersion(db, forkedId, 1, forkedSpec, now, {
+      userPrompt: `Forked from ${existing.title} (v${existing.version})`,
+    });
 
     const forkedRow = db.sqlite.prepare(`SELECT * FROM gadgets WHERE id = ?`).get(forkedId) as RawGadgetRow;
     return c.json({ gadget: mapGadgetRow(forkedRow) }, 201);

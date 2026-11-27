@@ -13,16 +13,30 @@ import type { DesktopGadgetRecord, GadgetVersionSnapshot } from './types';
 export function recordOfflineGadgetVersion(
   gadgetId: string,
   spec: GadgetSpec,
-  createdAt = new Date().toISOString()
+  createdAt = new Date().toISOString(),
+  meta?: { userPrompt?: string; assistantNote?: string }
 ): GadgetVersionSnapshot[] {
   const vault = readJson<Record<string, GadgetVersionSnapshot[]>>(OFFLINE_VERSIONS_KEY, {});
   const list = vault[gadgetId] ? [...vault[gadgetId]] : [];
+  const idx = list.findIndex((entry) => entry.version === spec.version);
+  const prev = idx >= 0 ? list[idx] : undefined;
+  const nanoCount = Array.isArray(spec.nanoTasks) ? spec.nanoTasks.length : 0;
+  const defaultNote =
+    spec.architectSummary?.taughtToNano ||
+    `${spec.title} · ${nanoCount} Local Nano task${nanoCount === 1 ? '' : 's'}`;
   const snapshot: GadgetVersionSnapshot = {
     version: spec.version,
     spec: { ...spec, id: gadgetId },
     createdAt,
+    userPrompt:
+      typeof meta?.userPrompt === 'string'
+        ? meta.userPrompt.trim()
+        : (prev?.userPrompt ?? ''),
+    assistantNote:
+      typeof meta?.assistantNote === 'string' && meta.assistantNote.trim()
+        ? meta.assistantNote.trim()
+        : (prev?.assistantNote || defaultNote),
   };
-  const idx = list.findIndex((entry) => entry.version === spec.version);
   if (idx >= 0) list[idx] = snapshot;
   else list.push(snapshot);
   list.sort((a, b) => b.version - a.version);
@@ -139,6 +153,8 @@ export function forkOfflineOwnedGadget(record: DesktopGadgetRecord): DesktopGadg
 
   const cached = readOfflineGadgets() ?? [];
   saveOfflineGadgets([...cached, forkedRecord]);
-  recordOfflineGadgetVersion(forkedId, forkedSpec, now);
+  recordOfflineGadgetVersion(forkedId, forkedSpec, now, {
+    userPrompt: `Forked from ${record.title} (v${record.version})`,
+  });
   return forkedRecord;
 }

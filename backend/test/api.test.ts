@@ -155,6 +155,7 @@ describe('Backend /api/v1 Endpoints', () => {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
+        userPrompt: 'Build a local receipt splitter with tip math',
         spec: {
           id: 'draft',
           slug: 'receipt-splitter',
@@ -199,11 +200,12 @@ describe('Backend /api/v1 Endpoints', () => {
     expect(movedGadget.version).toBe(1);
     expect(movedGadget.windowState.x).toBe(240);
 
-    // Update spec -> SHOULD increment version to v2 and store history
+    // Update spec -> SHOULD increment version to v2 and store history + conversational userPrompt
     const refineRes = await app.request(`/api/v1/gadgets/${v1Gadget.id}`, {
       method: 'PUT',
       headers: authHeaders,
       body: JSON.stringify({
+        userPrompt: 'Upgrade to Pro layout with EUR support',
         spec: {
           title: 'Receipt Splitter Pro',
           htmlCode: '<div class="os-card">Receipt App v2</div>',
@@ -221,7 +223,9 @@ describe('Backend /api/v1 Endpoints', () => {
     const detail = await detailRes.json();
     expect(detail.versions).toHaveLength(2);
     expect(detail.versions[0].version).toBe(2);
+    expect(detail.versions[0].userPrompt).toBe('Upgrade to Pro layout with EUR support');
     expect(detail.versions[1].version).toBe(1);
+    expect(detail.versions[1].userPrompt).toBe('Build a local receipt splitter with tip math');
 
     // Batch desktop layout update
     const layoutRes = await app.request('/api/v1/desktop/layout', {

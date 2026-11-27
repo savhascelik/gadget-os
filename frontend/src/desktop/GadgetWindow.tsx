@@ -228,6 +228,7 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           latestProducedOutput={latestOutput}
           autoForwardTargetId={inbox.autoForwardTargetId}
           lastSentReceipt={inbox.lastSentReceipt}
+          onClose={() => setInboxOpen(false)}
           onToggleAutoProcess={inbox.setAutoProcess}
           onAcceptItem={inbox.acceptItem}
           onAcceptAll={inbox.acceptAll}
@@ -247,6 +248,7 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           cfg={cfg}
           dict={dict}
           theme={theme}
+          onClose={() => setBrainOpen(false)}
           onRefine={handleRefine}
           isRefining={isRefining}
           onActivateVersion={onActivateVersion ? (ver) => onActivateVersion(record, ver) : undefined}

@@ -163,6 +163,7 @@ export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
           cfg={cfg}
           dict={dict}
           theme={theme}
+          onClose={() => setBrainOpen(false)}
         />
       )}
 

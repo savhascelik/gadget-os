@@ -235,7 +235,11 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
         pwaInstall={pwaInstall}
         inboxOpen={inboxOpen}
         inboxUnreadCount={inbox.pendingCount}
-        onToggleInbox={() => setInboxOpen((prev) => !prev)}
+        onToggleInbox={
+          (record.spec.inboxSchema?.length ?? 0) > 0 || inbox.pendingCount > 0 || inboxOpen
+            ? () => setInboxOpen((prev) => !prev)
+            : undefined
+        }
         onToggleTheme={onToggleTheme}
         onOpenStudio={onOpenStudio}
       />
@@ -255,6 +259,8 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
           latestProducedOutput={latestOutput}
           autoForwardTargetId={inbox.autoForwardTargetId}
           lastSentReceipt={inbox.lastSentReceipt}
+          overlayMode="viewport"
+          onClose={() => setInboxOpen(false)}
           onToggleAutoProcess={inbox.setAutoProcess}
           onAcceptItem={inbox.acceptItem}
           onAcceptAll={inbox.acceptAll}

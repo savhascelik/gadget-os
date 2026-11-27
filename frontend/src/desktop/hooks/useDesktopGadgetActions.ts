@@ -7,6 +7,7 @@ import {
 import {
   backendClient,
   createDefaultWindowLayout,
+  getOfflineGadgetVersions,
   type CommunityMetrics,
   type DesktopGadgetRecord,
 } from '../../api/backendClient';
@@ -52,7 +53,7 @@ export function useDesktopGadgetActions(params: {
       const layout = createDefaultWindowLayout(compiled.gadget, gadgetsCount, true);
       layout.zIndex = topZRef.current;
 
-      const persisted = await backendClient.createGadget(compiled.gadget, layout, true);
+      const persisted = await backendClient.createGadget(compiled.gadget, layout, true, userPrompt);
       setGadgets((prev) => [
         ...prev,
         {
@@ -77,7 +78,21 @@ export function useDesktopGadgetActions(params: {
         name: t.name,
         description: t.description,
       }));
-      const compiled = await compileGadgetWithMaster(refinePrompt, {
+      const priorTurns = [...getOfflineGadgetVersions(record)]
+        .sort((a, b) => a.version - b.version)
+        .filter((v) => Boolean(v.userPrompt?.trim()))
+        .slice(-3);
+      const contextualPrompt =
+        priorTurns.length > 0
+          ? [
+              'RECENT STUDIO CONVERSATION HISTORY:',
+              ...priorTurns.map((t) => `- v${t.version}: ${t.userPrompt}`),
+              '',
+              `NEW USER REQUEST FOR NEXT VERSION:\n${refinePrompt}`,
+            ].join('\n')
+          : refinePrompt;
+
+      const compiled = await compileGadgetWithMaster(contextualPrompt, {
         currentGadget: record.spec,
         registeredTools,
         cfg: effectiveCfg,
@@ -89,6 +104,7 @@ export function useDesktopGadgetActions(params: {
       const updatedRecord = await backendClient.updateGadget(record, {
         spec: compiled.gadget,
         recordCompile: true,
+        userPrompt: refinePrompt,
       });
       setGadgets((prev) => prev.map((g) => (g.id === record.id ? updatedRecord : g)));
 

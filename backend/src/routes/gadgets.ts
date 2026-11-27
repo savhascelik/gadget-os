@@ -58,6 +58,7 @@ export function createGadgetsRouter(db: AppDatabase, cfg: BackendEnv) {
       spec?: StoredGadgetSpec;
       windowState?: Partial<WindowState>;
       recordCompile?: boolean;
+      userPrompt?: string;
     };
     try {
       body = await c.req.json();
@@ -136,7 +137,7 @@ export function createGadgetsRouter(db: AppDatabase, cfg: BackendEnv) {
         now
       );
 
-    upsertGadgetVersion(db, id, version, normalizedSpec, now);
+    upsertGadgetVersion(db, id, version, normalizedSpec, now, { userPrompt: body.userPrompt });
 
     if (body.recordCompile) {
       db.sqlite
@@ -167,6 +168,7 @@ export function createGadgetsRouter(db: AppDatabase, cfg: BackendEnv) {
       spec?: Partial<StoredGadgetSpec>;
       windowState?: Partial<WindowState>;
       recordCompile?: boolean;
+      userPrompt?: string;
     };
     try {
       body = await c.req.json();
@@ -219,7 +221,7 @@ export function createGadgetsRouter(db: AppDatabase, cfg: BackendEnv) {
       );
 
     if (body.spec) {
-      upsertGadgetVersion(db, gadgetId, nextVersion, nextSpec, now);
+      upsertGadgetVersion(db, gadgetId, nextVersion, nextSpec, now, { userPrompt: body.userPrompt });
     }
 
     if (body.recordCompile) {

@@ -156,6 +156,8 @@ export interface GadgetVersionSnapshot {
   version: number;
   spec: GadgetSpec;
   createdAt: string;
+  userPrompt?: string;
+  assistantNote?: string;
 }
 
 export interface QuotaStatus {

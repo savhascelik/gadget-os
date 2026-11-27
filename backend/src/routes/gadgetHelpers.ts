@@ -47,6 +47,8 @@ export interface GadgetVersionEntry {
   version: number;
   spec: StoredGadgetSpec;
   createdAt: string;
+  userPrompt: string;
+  assistantNote: string;
 }
 
 export function generateUnlistedToken(): string {
@@ -132,18 +134,33 @@ export function mapGadgetRow(row: RawGadgetRow): GadgetRecord {
 export function listGadgetVersions(db: AppDatabase, gadgetId: string): GadgetVersionEntry[] {
   const rows = db.sqlite
     .prepare(
-      `SELECT version, spec_json, created_at
+      `SELECT version, spec_json, created_at, user_prompt, assistant_note
        FROM gadget_versions
        WHERE gadget_id = ?
        ORDER BY version DESC`
     )
-    .all(gadgetId) as Array<{ version: number; spec_json: string; created_at: string }>;
+    .all(gadgetId) as Array<{
+    version: number;
+    spec_json: string;
+    created_at: string;
+    user_prompt?: string;
+    assistant_note?: string;
+  }>;
 
-  return rows.map((v) => ({
-    version: v.version,
-    spec: JSON.parse(v.spec_json) as StoredGadgetSpec,
-    createdAt: v.created_at,
-  }));
+  return rows.map((v) => {
+    const spec = JSON.parse(v.spec_json) as StoredGadgetSpec;
+    const nanoCount = Array.isArray(spec.nanoTasks) ? spec.nanoTasks.length : 0;
+    const fallbackNote =
+      spec.architectSummary?.taughtToNano ||
+      `${spec.title} · ${nanoCount} Local Nano task${nanoCount === 1 ? '' : 's'}`;
+    return {
+      version: v.version,
+      spec,
+      createdAt: v.created_at,
+      userPrompt: v.user_prompt ?? '',
+      assistantNote: v.assistant_note || fallbackNote,
+    };
+  });
 }
 
 export function upsertGadgetVersion(
@@ -151,22 +168,56 @@ export function upsertGadgetVersion(
   gadgetId: string,
   version: number,
   spec: StoredGadgetSpec,
-  createdAt: string
+  createdAt: string,
+  meta?: { userPrompt?: string; assistantNote?: string }
 ): void {
   const existing = db.sqlite
-    .prepare(`SELECT id FROM gadget_versions WHERE gadget_id = ? AND version = ?`)
-    .get(gadgetId, version) as { id: number } | undefined;
+    .prepare(
+      `SELECT id, user_prompt, assistant_note FROM gadget_versions WHERE gadget_id = ? AND version = ?`
+    )
+    .get(gadgetId, version) as
+    | { id: number; user_prompt?: string; assistant_note?: string }
+    | undefined;
+
+  const nanoCount = Array.isArray(spec.nanoTasks) ? spec.nanoTasks.length : 0;
+  const defaultNote =
+    spec.architectSummary?.taughtToNano ||
+    `${spec.title} · ${nanoCount} Local Nano task${nanoCount === 1 ? '' : 's'}`;
+  const cleanPrompt =
+    typeof meta?.userPrompt === 'string' ? meta.userPrompt.trim().slice(0, 4000) : undefined;
+  const cleanNote =
+    typeof meta?.assistantNote === 'string' && meta.assistantNote.trim()
+      ? meta.assistantNote.trim().slice(0, 1000)
+      : undefined;
 
   if (existing) {
     db.sqlite
-      .prepare(`UPDATE gadget_versions SET spec_json = ?, created_at = ? WHERE id = ?`)
-      .run(JSON.stringify(spec), createdAt, existing.id);
+      .prepare(
+        `UPDATE gadget_versions
+         SET spec_json = ?, created_at = ?, user_prompt = ?, assistant_note = ?
+         WHERE id = ?`
+      )
+      .run(
+        JSON.stringify(spec),
+        createdAt,
+        cleanPrompt ?? existing.user_prompt ?? '',
+        cleanNote ?? (existing.assistant_note || defaultNote),
+        existing.id
+      );
   } else {
     db.sqlite
       .prepare(
-        `INSERT OR REPLACE INTO gadget_versions (gadget_id, version, spec_json, created_at) VALUES (?, ?, ?, ?)`
+        `INSERT OR REPLACE INTO gadget_versions (gadget_id, version, spec_json, created_at, user_prompt, assistant_note)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
-      .run(gadgetId, version, JSON.stringify(spec), createdAt);
+      .run(
+        gadgetId,
+        version,
+        JSON.stringify(spec),
+        createdAt,
+        cleanPrompt ?? '',
+        cleanNote ?? defaultNote
+      );
   }
 }
 

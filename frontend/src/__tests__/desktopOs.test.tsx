@@ -265,10 +265,14 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
     });
     versionFetchSpy.mockRestore();
 
-    // T-08: Verify VersionTimelineBar renders [v1] and [v2] pills and supports non-destructive v2 -> v1 -> v2 switching!
+    // T-08 & T-74: Verify VersionTimelineBar + ArchitectChatPanel render [v1]/[v2] and persisted chat bubble!
     const v1Pill = await within(drawer).findByTestId('brain-version-pill-v1');
     const v2Pill = await within(drawer).findByTestId('brain-version-pill-v2');
     expect(v2Pill).toHaveAttribute('aria-pressed', 'true');
+    expect(within(drawer).getByTestId('brain-chat-user-v2')).toHaveTextContent(
+      'Add multi-currency EUR and JPY support'
+    );
+    expect(within(drawer).getByTestId('brain-chat-version-card-v2')).toBeInTheDocument();
 
     fireEvent.click(v1Pill);
     await waitFor(() => {

@@ -198,6 +198,8 @@ export function runDatabaseMigrations(sqlite: DatabaseSync): void {
   ensureColumn(sqlite, 'roles', 'architect_model_id', "TEXT NOT NULL DEFAULT 'gemini-3.8-flash'");
   ensureColumn(sqlite, 'roles', 'fallback_model_id', "TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite'");
   ensureColumn(sqlite, 'ai_models', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(sqlite, 'gadget_versions', 'user_prompt', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'gadget_versions', 'assistant_note', "TEXT NOT NULL DEFAULT ''");
 
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS ai_jobs (

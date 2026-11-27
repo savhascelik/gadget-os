@@ -84,16 +84,17 @@ export const backendClient = {
   async createGadget(
     spec: GadgetSpec,
     windowState: Partial<WindowLayoutState>,
-    recordCompile = true
+    recordCompile = true,
+    userPrompt?: string
   ): Promise<DesktopGadgetRecord> {
     try {
       const data = await apiRequest<{ gadget: DesktopGadgetRecord }>('/gadgets', {
         method: 'POST',
-        body: JSON.stringify({ spec, windowState, recordCompile }),
+        body: JSON.stringify({ spec, windowState, recordCompile, userPrompt }),
       });
       const cached = readOfflineGadgets() ?? [];
       saveOfflineGadgets([...cached.filter((g) => g.id !== data.gadget.id), data.gadget]);
-      recordOfflineGadgetVersion(data.gadget.id, data.gadget.spec, data.gadget.createdAt);
+      recordOfflineGadgetVersion(data.gadget.id, data.gadget.spec, data.gadget.createdAt, { userPrompt });
       return data.gadget;
     } catch (err) {
       if ((err as Error & { status?: number }).status === 429) throw err;
@@ -116,7 +117,7 @@ export const backendClient = {
       };
       const cached = readOfflineGadgets() ?? [];
       saveOfflineGadgets([...cached.filter((g) => g.id !== record.id), record]);
-      recordOfflineGadgetVersion(record.id, record.spec, now);
+      recordOfflineGadgetVersion(record.id, record.spec, now, { userPrompt });
       if (recordCompile) {
         const metrics = readOfflineMetrics();
         saveOfflineMetrics({ ...metrics, cloudCompiles: metrics.cloudCompiles + 1 });
@@ -131,6 +132,7 @@ export const backendClient = {
       spec?: GadgetSpec;
       windowState?: Partial<WindowLayoutState>;
       recordCompile?: boolean;
+      userPrompt?: string;
     }
   ): Promise<DesktopGadgetRecord> {
     recordOfflineGadgetVersion(existingRecord.id, existingRecord.spec, existingRecord.updatedAt);
@@ -142,7 +144,9 @@ export const backendClient = {
       );
       const cached = readOfflineGadgets() ?? [];
       saveOfflineGadgets(cached.map((g) => (g.id === existingRecord.id ? data.gadget : g)));
-      recordOfflineGadgetVersion(data.gadget.id, data.gadget.spec, data.gadget.updatedAt);
+      recordOfflineGadgetVersion(data.gadget.id, data.gadget.spec, data.gadget.updatedAt, {
+        userPrompt: patch.userPrompt,
+      });
       return data.gadget;
     } catch (err) {
       const status = (err as Error & { status?: number }).status;
@@ -185,7 +189,9 @@ export const backendClient = {
       saveOfflineGadgets(
         exists ? cached.map((g) => (g.id === existingRecord.id ? updated : g)) : [...cached, updated]
       );
-      if (patch.spec) recordOfflineGadgetVersion(updated.id, updated.spec, now);
+      if (patch.spec) {
+        recordOfflineGadgetVersion(updated.id, updated.spec, now, { userPrompt: patch.userPrompt });
+      }
       if (patch.recordCompile) {
         const metrics = readOfflineMetrics();
         saveOfflineMetrics({ ...metrics, cloudCompiles: metrics.cloudCompiles + 1 });
