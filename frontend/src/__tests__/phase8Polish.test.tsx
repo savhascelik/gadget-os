@@ -35,7 +35,7 @@ describe('Phase 8 — Offline Mode Proof, Sandbox Auto-Heal, 3-Stage Compile & S
     const registry = new ToolRegistry();
 
     const { unmount } = render(
-      <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/" />
+      <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/studio" />
     );
 
     expect(screen.queryByTestId('offline-mode-proof-badge')).not.toBeInTheDocument();
@@ -195,7 +195,7 @@ describe('Phase 8 — Offline Mode Proof, Sandbox Auto-Heal, 3-Stage Compile & S
         baseEnv={configuredEnv}
         meshBus={meshBus}
         toolRegistry={registry}
-        initialPathname="/"
+        initialPathname="/studio"
       />
     );
 

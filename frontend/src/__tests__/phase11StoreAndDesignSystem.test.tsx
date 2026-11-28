@@ -164,13 +164,14 @@ describe('Phase 11 — Google Play Editorial Store Redesign & Shadcn/Geist Gadge
           baseEnv={testEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/store"
+          initialPathname="/"
         />
       );
     });
 
     const explorePage = await screen.findByTestId('store-explore-page');
     expect(explorePage.className).toContain('bg-white');
+    expect(within(explorePage).getByTestId('store-studio-launcher')).toBeInTheDocument();
 
     const tablist = within(explorePage).getByRole('tablist', { name: 'Store Categories' });
     expect(within(tablist).getByTestId('store-category-all')).toHaveAttribute('aria-selected', 'true');
@@ -190,6 +191,21 @@ describe('Phase 11 — Google Play Editorial Store Redesign & Shadcn/Geist Gadge
     expect(productPage.className).toContain('bg-white');
     expect(productPage.textContent).not.toMatch(/\b0\s+installs\b/i);
     expect(within(productPage).getByText(/0\.00 cr · Runs Locally/i)).toBeInTheDocument();
+
+    // Navigate back to Store and verify StoreStudioLauncher carries draft prompt into /studio CommandDock
+    fireEvent.click(within(productPage).getByTestId('platform-nav-store'));
+    const exploreAgain = await screen.findByTestId('store-explore-page');
+    const launcher = within(exploreAgain).getByTestId('store-studio-launcher');
+    fireEvent.change(within(launcher).getByTestId('store-studio-prompt-input'), {
+      target: { value: 'Build a local CSV log anomaly scanner' },
+    });
+    fireEvent.click(within(launcher).getByTestId('store-studio-launch-btn'));
+
+    const studioView = await screen.findByTestId('desktop-workspace');
+    expect(window.location.pathname).toBe('/studio');
+    expect(
+      (within(studioView).getByLabelText('Create New Gadget Prompt') as HTMLInputElement).value
+    ).toBe('Build a local CSV log anomaly scanner');
 
     meshBus.close();
   });

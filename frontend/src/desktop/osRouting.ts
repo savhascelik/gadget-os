@@ -4,7 +4,7 @@ import { parseSharedGadgetRoute, parseWindowPopoutRoute } from '../runtime';
 export type AuthRouteTab = 'signin' | 'signup';
 
 export type ResolvedOsRoute =
-  | { kind: 'desktop' }
+  | { kind: 'desktop'; initialDraftPrompt?: string }
   | { kind: 'store'; slug?: string }
   | { kind: 'auth'; tab?: AuthRouteTab; returnTo?: string; contextMessage?: string }
   | { kind: 'publish'; gadgetId: string }
@@ -25,7 +25,8 @@ export function resolveLocationRoute(loc: { pathname: string; search: string }):
   const params = new URLSearchParams(loc.search || '');
 
   if (cleanPath === '/studio') {
-    return { kind: 'desktop' };
+    const qPrompt = params.get('prompt')?.trim();
+    return qPrompt ? { kind: 'desktop', initialDraftPrompt: qPrompt } : { kind: 'desktop' };
   }
 
   if (cleanPath === '/store') {
@@ -64,7 +65,11 @@ export function resolveLocationRoute(loc: { pathname: string; search: string }):
   const qWindow = params.get('window')?.trim();
   if (qWindow) return { kind: 'window', slugOrId: qWindow };
 
-  return { kind: 'desktop' };
+  if (params.get('judge')?.trim()) {
+    return { kind: 'desktop' };
+  }
+
+  return { kind: 'store' };
 }
 
 export function resolveInternalUrl(url: string): ResolvedOsRoute {

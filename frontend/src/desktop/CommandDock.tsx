@@ -16,6 +16,8 @@ export interface CommandDockProps {
   theme: OsThemeMode;
   quota?: QuotaStatus;
   dict: UiDictionary;
+  initialPrompt?: string;
+  onConsumeInitialPrompt?: () => void;
   onSelectGadget: (id: string) => void;
   onOpenStore?: () => void;
   onCompileNewGadget: (prompt: string) => Promise<void>;
@@ -28,6 +30,8 @@ export const CommandDock: React.FC<CommandDockProps> = ({
   theme,
   quota,
   dict,
+  initialPrompt,
+  onConsumeInitialPrompt,
   onSelectGadget,
   onOpenStore,
   onCompileNewGadget,
@@ -35,13 +39,21 @@ export const CommandDock: React.FC<CommandDockProps> = ({
 }) => {
   const isLight = theme === 'light';
   const [mode, setMode] = useState<DockMode>('create');
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(() => initialPrompt ?? '');
   const [compilePhase, setCompilePhase] = useState<CompilePhase>('idle');
   const [codeRunning, setCodeRunning] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<GlobalCodeModeResult | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!initialPrompt) return;
+    setMode('create');
+    setPrompt(initialPrompt);
+    inputRef.current?.focus();
+    onConsumeInitialPrompt?.();
+  }, [initialPrompt, onConsumeInitialPrompt]);
 
   useEffect(() => {
     const handleKeyDown = (ev: KeyboardEvent) => {
@@ -180,12 +192,8 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               onClick={() => setMode('create')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
                 mode === 'create'
-                  ? isLight
-                    ? 'bg-white text-[#0F172A] shadow-xs'
-                    : 'bg-[#1D212B] text-zinc-100 shadow-sm'
-                  : isLight
-                    ? 'text-[#475569] hover:text-[#0F172A]'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                  ? isLight ? 'bg-white text-[#0F172A] shadow-xs' : 'bg-[#1D212B] text-zinc-100 shadow-sm'
+                  : isLight ? 'text-[#475569] hover:text-[#0F172A]' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Plus size={11} strokeWidth={1.5} />
@@ -196,12 +204,8 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               onClick={() => setMode('code_mode')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
                 mode === 'code_mode'
-                  ? isLight
-                    ? 'bg-white text-[#0F172A] shadow-xs'
-                    : 'bg-[#1D212B] text-zinc-100 shadow-sm'
-                  : isLight
-                    ? 'text-[#475569] hover:text-[#0F172A]'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                  ? isLight ? 'bg-white text-[#0F172A] shadow-xs' : 'bg-[#1D212B] text-zinc-100 shadow-sm'
+                  : isLight ? 'text-[#475569] hover:text-[#0F172A]' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Code2 size={11} strokeWidth={1.5} />
@@ -213,22 +217,14 @@ export const CommandDock: React.FC<CommandDockProps> = ({
         <form onSubmit={handleSubmit} className="flex items-center gap-2">
           <div className="relative flex-1">
             <span className="pointer-events-none absolute left-3 top-2.5 text-slate-400">
-              {mode === 'create' ? (
-                <Layers size={14} strokeWidth={1.5} />
-              ) : (
-                <Terminal size={14} strokeWidth={1.5} />
-              )}
+              {mode === 'create' ? <Layers size={14} strokeWidth={1.5} /> : <Terminal size={14} strokeWidth={1.5} />}
             </span>
             <input
               ref={inputRef}
               type="text"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder={
-                mode === 'create'
-                  ? dict.commandDock.createPlaceholder
-                  : dict.commandDock.spotlightPlaceholder
-              }
+              placeholder={mode === 'create' ? dict.commandDock.createPlaceholder : dict.commandDock.spotlightPlaceholder}
               aria-label={mode === 'create' ? 'Create New Gadget Prompt' : 'Global OS Command Input'}
               className={`w-full rounded-lg border py-2 pl-9 pr-14 text-xs focus:outline-none ${
                 isLight
@@ -238,9 +234,7 @@ export const CommandDock: React.FC<CommandDockProps> = ({
             />
             <kbd
               className={`pointer-events-none absolute right-2.5 top-2 hidden rounded border px-1.5 py-0.5 font-mono text-[10px] sm:inline ${
-                isLight
-                  ? 'border-slate-900/12 bg-white text-[#475569]'
-                  : 'border-white/10 bg-[#151821] text-zinc-400'
+                isLight ? 'border-slate-900/12 bg-white text-[#475569]' : 'border-white/10 bg-[#151821] text-zinc-400'
               }`}
             >
               Ctrl+K

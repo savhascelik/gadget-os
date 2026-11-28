@@ -295,7 +295,7 @@ describe('Phase 9 — LocalNanoScheduler, Universal $0 Schema Adapter & Window I
           baseEnv={configuredEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });

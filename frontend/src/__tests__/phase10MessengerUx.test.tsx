@@ -273,7 +273,7 @@ describe('Phase 10 — Messenger Share Bar, Stream Coalescing, Spam-Free Routing
           baseEnv={configuredEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
@@ -382,7 +382,7 @@ describe('Phase 10 — Messenger Share Bar, Stream Coalescing, Spam-Free Routing
           baseEnv={configuredEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });

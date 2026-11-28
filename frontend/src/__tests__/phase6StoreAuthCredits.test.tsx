@@ -104,7 +104,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
           baseEnv={testEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
@@ -176,7 +176,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
           baseEnv={testEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
@@ -221,7 +221,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
 
     await waitFor(() => {
       expect(screen.getByTestId('desktop-workspace')).toBeInTheDocument();
-      expect(window.location.pathname).toBe('/');
+      expect(window.location.pathname).toBe('/studio');
       expect(screen.getAllByTestId('gadget-window-nda-scanner').length).toBeGreaterThanOrEqual(1);
     });
 
@@ -261,7 +261,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
           baseEnv={configuredEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });

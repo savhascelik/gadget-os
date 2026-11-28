@@ -133,7 +133,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
 
   const redirectGuestToSignup = useCallback(() => {
     const msg = 'Create a free account (+50 Starter Bonus Credits) to compile new Gadgets with Cloud Master.';
-    navigateRoute('/auth?tab=signup&returnTo=%2F', { kind: 'auth', tab: 'signup', returnTo: '/', contextMessage: msg });
+    navigateRoute('/auth?tab=signup&returnTo=%2Fstudio', { kind: 'auth', tab: 'signup', returnTo: '/studio', contextMessage: msg });
   }, [navigateRoute]);
 
   const handleGuardedCompile = useCallback(
@@ -201,7 +201,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         session={ws.session}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenStore={openStorePage}
-        onOpenAuth={() => navigateRoute('/auth', { kind: 'auth', tab: 'signin', returnTo: '/' })}
+        onOpenAuth={() => navigateRoute('/auth', { kind: 'auth', tab: 'signin', returnTo: '/studio' })}
         onWalletSync={handleWalletSync}
       />
 
@@ -269,6 +269,8 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         theme={theme}
         quota={ws.session?.quota}
         dict={dict}
+        initialPrompt={route.initialDraftPrompt}
+        onConsumeInitialPrompt={() => setRoute({ kind: 'desktop' })}
         onSelectGadget={ws.openOrToggleGadget}
         onOpenStore={openStorePage}
         onCompileNewGadget={handleGuardedCompile}

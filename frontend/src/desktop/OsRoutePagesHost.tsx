@@ -54,7 +54,14 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
   onAcceptForkedGadget,
   onReplaceGadgetRecord,
 }) => {
-  const goStudio = () => navigateRoute('/', { kind: 'desktop' });
+  const goStudio = () => navigateRoute('/studio', { kind: 'desktop' });
+  const goStudioWithPrompt = (draftPrompt?: string) =>
+    navigateRoute(
+      '/studio',
+      draftPrompt?.trim()
+        ? { kind: 'desktop', initialDraftPrompt: draftPrompt.trim() }
+        : { kind: 'desktop' }
+    );
   const goStore = () => navigateRoute('/store', { kind: 'store' });
   const goStoreProduct = (slug: string) =>
     navigateRoute(`/store/${encodeURIComponent(slug)}`, { kind: 'store', slug });
@@ -68,7 +75,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
 
   const handleInstalledToStudio = (installed: DesktopGadgetRecord) => {
     onAcceptForkedGadget(installed);
-    navigateRoute('/', { kind: 'desktop' });
+    navigateRoute('/studio', { kind: 'desktop' });
   };
 
   if (route.kind === 'pwa') {
@@ -153,6 +160,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
         onSessionChange={onSessionChange}
         onWalletSync={onWalletSync}
         onNavigateStudio={goStudio}
+        onLaunchStudioPrompt={goStudioWithPrompt}
         onNavigateAuth={(tab) => goAuth(tab ?? 'signin', '/store')}
         onSelectApp={goStoreProduct}
         onOpenPwa={goPwa}
@@ -178,7 +186,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
         onNavigateStore={goStore}
         onNavigateStudio={goStudio}
         onAuthComplete={(returnTo) => {
-          const dest = returnTo || '/';
+          const dest = returnTo || '/studio';
           navigateRoute(dest, resolveInternalUrl(dest));
         }}
       />

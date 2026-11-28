@@ -70,7 +70,7 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
 
     await act(async () => {
       render(
-        <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/" />
+        <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/studio" />
       );
     });
 
@@ -115,7 +115,7 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
 
     await act(async () => {
       render(
-        <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/" />
+        <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/studio" />
       );
     });
 
@@ -147,7 +147,7 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
 
     await act(async () => {
       render(
-        <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/" />
+        <DesktopShell baseEnv={testEnv} meshBus={meshBus} toolRegistry={registry} initialPathname="/studio" />
       );
     });
 

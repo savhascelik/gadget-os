@@ -17,6 +17,7 @@ import { formatStoreCategoryLabel } from '../../store/storeCategories';
 import { StorePlatformHeader } from '../StorePlatformHeader';
 import { StoreCategoryRail, type StoreSortOption } from './StoreCategoryRail';
 import { StoreHeroShowcase } from './StoreHeroShowcase';
+import { StoreStudioLauncher } from './StoreStudioLauncher';
 
 export interface StoreExplorePageProps {
   cfg: FrontendEnv;
@@ -28,6 +29,7 @@ export interface StoreExplorePageProps {
   onSessionChange: (next: SessionState) => void;
   onWalletSync?: (wallet: CreditWallet) => void;
   onNavigateStudio: () => void;
+  onLaunchStudioPrompt?: (draftPrompt?: string) => void;
   onNavigateAuth: (tab?: 'signin' | 'signup') => void;
   onSelectApp: (storeSlug: string) => void;
   onOpenPwa: (storeSlug: string) => void;
@@ -44,18 +46,9 @@ function sortStoreListings(items: StoreListingSummary[], sortBy: StoreSortOption
 }
 
 export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
-  cfg,
-  dict,
-  theme,
-  onToggleTheme,
-  nanoStatus,
-  session,
-  onSessionChange,
-  onWalletSync,
-  onNavigateStudio,
-  onNavigateAuth,
-  onSelectApp,
-  onOpenPwa,
+  cfg, dict, theme, onToggleTheme, nanoStatus, session,
+  onSessionChange, onWalletSync, onNavigateStudio, onLaunchStudioPrompt,
+  onNavigateAuth, onSelectApp, onOpenPwa,
 }) => {
   const isLight = theme === 'light';
   const [selectedCategory, setSelectedCategory] = useState<StoreCategory | 'all'>('all');
@@ -95,6 +88,7 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
   const displayedListings = useMemo(() => sortStoreListings(filteredCatalog, sortBy), [filteredCatalog, sortBy]);
   const isDefaultExplore = selectedCategory === 'all' && !searchQuery.trim();
   const heroSource = allCatalog.length > 0 ? allCatalog : displayedListings;
+
   const featuredWorkspaces = useMemo(() => {
     const spotlightSlug = (heroSource.find((x) => x.storeSlug === 'region-ocr-snipper') ?? heroSource[0])?.storeSlug;
     const pool = displayedListings.filter((x) => x.storeSlug !== spotlightSlug);
@@ -115,9 +109,15 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
     }
     return picked.length > 0 ? picked : displayedListings.slice(0, 3);
   }, [displayedListings, heroSource]);
+
   const filteredHeading = searchQuery.trim()
     ? `Results for "${searchQuery.trim()}"`
     : formatStoreCategoryLabel(selectedCategory);
+
+  const handleLaunchStudio = (draftPrompt?: string) => {
+    if (onLaunchStudioPrompt) return onLaunchStudioPrompt(draftPrompt);
+    onNavigateStudio();
+  };
 
   return (
     <div
@@ -126,41 +126,29 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
       className={`min-h-screen w-full overflow-y-auto ${isLight ? 'bg-white text-[#0F172A]' : 'bg-[#0B0D11] text-zinc-100'}`}
     >
       <StorePlatformHeader
-        cfg={cfg}
-        dict={dict}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        nanoStatus={nanoStatus}
-        session={session}
-        activeSection="store"
-        searchValue={searchQuery}
-        onSearchChange={setSearchQuery}
-        onNavigateStore={() => {
-          setSelectedCategory('all');
-          setSearchQuery('');
-        }}
-        onNavigateStudio={onNavigateStudio}
-        onNavigateAuth={onNavigateAuth}
-        onSessionChange={onSessionChange}
-        onWalletSync={onWalletSync}
+        cfg={cfg} dict={dict} theme={theme} onToggleTheme={onToggleTheme}
+        nanoStatus={nanoStatus} session={session} activeSection="store"
+        searchValue={searchQuery} onSearchChange={setSearchQuery}
+        onNavigateStore={() => { setSelectedCategory('all'); setSearchQuery(''); }}
+        onNavigateStudio={onNavigateStudio} onNavigateAuth={onNavigateAuth}
+        onSessionChange={onSessionChange} onWalletSync={onWalletSync}
       />
 
       <main className="mx-auto max-w-7xl space-y-10 px-6 py-7">
         <StoreCategoryRail
-          selectedCategory={selectedCategory}
-          sortBy={sortBy}
-          isLight={isLight}
-          onSelectCategory={setSelectedCategory}
-          onChangeSort={setSortBy}
+          selectedCategory={selectedCategory} sortBy={sortBy} isLight={isLight}
+          onSelectCategory={setSelectedCategory} onChangeSort={setSortBy}
         />
 
         {isDefaultExplore && heroSource.length > 0 && (
           <StoreHeroShowcase
-            listings={heroSource}
-            isLight={isLight}
-            onSelectApp={onSelectApp}
-            onOpenPwa={onOpenPwa}
+            listings={heroSource} isLight={isLight}
+            onSelectApp={onSelectApp} onOpenPwa={onOpenPwa}
           />
+        )}
+
+        {isDefaultExplore && (
+          <StoreStudioLauncher isLight={isLight} onLaunchStudio={handleLaunchStudio} />
         )}
 
         {loading ? (
@@ -174,14 +162,9 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
             <p className="text-sm font-medium">No applications matched your filter</p>
             <button
               type="button"
-              onClick={() => {
-                setSelectedCategory('all');
-                setSearchQuery('');
-              }}
+              onClick={() => { setSelectedCategory('all'); setSearchQuery(''); }}
               className={`mt-3 rounded-full border px-4 py-1.5 text-xs font-medium transition ${
-                isLight
-                  ? 'border-slate-900/15 bg-slate-50 text-[#0F172A] hover:bg-slate-100'
-                  : 'border-white/12 bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]'
+                isLight ? 'border-slate-900/15 bg-slate-50 text-[#0F172A] hover:bg-slate-100' : 'border-white/12 bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]'
               }`}
             >
               Reset Filters
@@ -193,12 +176,7 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
               <h2 className="text-lg font-semibold tracking-tight">Recommended for you</h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
                 {displayedListings.map((item) => (
-                  <StoreAppCard
-                    key={item.storeSlug}
-                    listing={item}
-                    isLight={isLight}
-                    onSelect={(selected) => onSelectApp(selected.storeSlug)}
-                  />
+                  <StoreAppCard key={item.storeSlug} listing={item} isLight={isLight} onSelect={(s) => onSelectApp(s.storeSlug)} />
                 ))}
               </div>
             </section>
@@ -207,12 +185,7 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
               <h2 className="text-lg font-semibold tracking-tight">Featured workspaces</h2>
               <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
                 {featuredWorkspaces.map((item) => (
-                  <StoreMediaCard
-                    key={item.storeSlug}
-                    listing={item}
-                    isLight={isLight}
-                    onSelect={(selected) => onSelectApp(selected.storeSlug)}
-                  />
+                  <StoreMediaCard key={item.storeSlug} listing={item} isLight={isLight} onSelect={(s) => onSelectApp(s.storeSlug)} />
                 ))}
               </div>
             </section>
@@ -222,12 +195,7 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
             <h2 className="text-lg font-semibold tracking-tight">{filteredHeading}</h2>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
               {displayedListings.map((item) => (
-                <StoreAppCard
-                  key={item.storeSlug}
-                  listing={item}
-                  isLight={isLight}
-                  onSelect={(selected) => onSelectApp(selected.storeSlug)}
-                />
+                <StoreAppCard key={item.storeSlug} listing={item} isLight={isLight} onSelect={(s) => onSelectApp(s.storeSlug)} />
               ))}
             </div>
           </section>

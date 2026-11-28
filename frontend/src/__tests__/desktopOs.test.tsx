@@ -69,7 +69,7 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
           baseEnv={customEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
           initialSearch=""
         />
       );
@@ -110,7 +110,7 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
           baseEnv={testEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
@@ -220,7 +220,7 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
           baseEnv={configuredEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
@@ -351,7 +351,7 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
           baseEnv={unconfiguredEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
@@ -518,7 +518,7 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
           baseEnv={testEnv}
           meshBus={meshBus}
           toolRegistry={registry}
-          initialPathname="/"
+          initialPathname="/studio"
         />
       );
     });
