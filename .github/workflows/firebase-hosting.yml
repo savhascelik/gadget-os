@@ -1,0 +1,67 @@
+name: Deploy Frontend to Firebase Hosting
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: true
+
+jobs:
+  build_and_deploy:
+    name: Test, Build & Deploy to gadget-os.web.app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Run backend and frontend verification suite
+        run: npm test
+
+      - name: Build production frontend bundle
+        env:
+          VITE_APP_NAME: GadgetOS
+          VITE_APP_TAGLINE: Cloud Gemini builds the app once. Local Gemini Nano runs it forever for $0.
+          VITE_APP_DOMAIN: gadget-os.web.app
+          VITE_DEFAULT_LOCALE: en
+          VITE_DEFAULT_THEME: dark
+          VITE_API_BASE_URL: https://gadgetos-api.tweezing.app/api/v1
+          VITE_SANDBOX_ORIGIN: https://gadgetos-api.tweezing.app
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: gadget-os.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: gadget-os
+          VITE_FIREBASE_STORAGE_BUCKET: gadget-os.firebasestorage.app
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_RECAPTCHA_SITE_KEY: ${{ secrets.VITE_RECAPTCHA_SITE_KEY }}
+          VITE_APPCHECK_DEBUG: 'false'
+          VITE_APPCHECK_DEBUG_TOKEN: ''
+          VITE_ARCHITECT_MODEL: gemini-3.8-flash
+          VITE_FALLBACK_MODEL: gemini-3.5-flash-lite
+          VITE_MAX_NANO_SCHEMA_FIELDS: '6'
+          VITE_MAX_NANO_INPUT_CHARS: '6000'
+          VITE_DAILY_COMPILE_QUOTA_GUEST: '20'
+        run: npm run build --workspace=frontend
+
+      - name: Deploy to Firebase Hosting Live Channel
+        env:
+          HAS_FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GADGET_OS }}
+        if: env.HAS_FIREBASE_SA != ''
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GADGET_OS }}
+          channelId: live
+          projectId: gadget-os
