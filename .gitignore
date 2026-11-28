@@ -3,6 +3,7 @@ dist/
 build/
 coverage/
 .vite/
+.firebase/
 *.tsbuildinfo
 
 # Strictly ignore ALL environment secret files (only .env.example is tracked)
