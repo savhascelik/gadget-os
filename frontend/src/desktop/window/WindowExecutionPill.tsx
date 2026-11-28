@@ -1,4 +1,5 @@
 import React from 'react';
+import { isDirectChromeNanoAvailable } from '../../ai/hybridEngine';
 import type { OsThemeMode } from '../../config/env';
 import type { UiDictionary } from '../../i18n/en';
 import type { SandboxActivityState } from '../../runtime';
@@ -105,6 +106,21 @@ export const WindowExecutionPill: React.FC<WindowExecutionPillProps> = ({
         <span>
           {dict.windowChrome.masterBadge} · {activity.latencyMs}ms
         </span>
+      </span>
+    );
+  }
+
+  if (!isDirectChromeNanoAvailable()) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
+          isLight
+            ? 'border-sky-600/30 bg-sky-500/10 text-sky-700'
+            : 'border-sky-400/35 bg-sky-400/15 text-sky-200'
+        }`}
+      >
+        <span className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-sky-600' : 'bg-sky-400'}`} />
+        <span>{dict.windowChrome.cloudFallbackBadge}</span>
       </span>
     );
   }

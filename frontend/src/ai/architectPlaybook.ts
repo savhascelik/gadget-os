@@ -12,7 +12,7 @@ export function buildMultiNanoAndUiPlaybook(): string {
     '  `const res = await window.os.ai.nano(taskId, { text, imageBase64, mimeType, systemPrompt, responseSchema });` // -> `{ data, source, latencyMs }`',
     '  `const res = await window.os.ai.prompt({ systemPrompt, text, imageBase64, mimeType, responseSchema });` // dynamic schema or free-form prompt',
     '  `const res = await window.os.ai.master(taskId, { text, reason });` // Cloud Master escalation',
-    '  `window.os.ai.onStats((s) => ...)` & `window.os.ai.stats()` // live `{ localCalls, masterCalls, totalLatencyMs, estimatedUsdSaved }` — wire a live `.os-badge-local` counter (e.g. `12 Local Nano Calls · $0.00`) in the header or `.os-statusbar`!',
+    '  `window.os.ai.onStats((s) => ...)` & `window.os.ai.stats()` // live `{ localCalls, cloudFallbackCalls, masterCalls, totalLatencyMs, estimatedUsdSaved }` — ALWAYS report execution provenance honestly (`res.source === "on_device"` -> `.os-badge-local` "On-Device Nano · $0.00", `res.source === "in_cloud_fallback"` -> `.os-badge-amber` "Hybrid Cloud Fallback") and NEVER hardcode "Local Nano" or "$0.00" when `res.source !== "on_device"`!',
     '- Multi-Threading Worker Bridge:',
     '  `const worker = window.os.worker.create({ async process(payload, ctx) { /* OffscreenCanvas / WebAssembly / ctx.emit("ev", data) / await ctx.os.ai.nano(...) */ return out; } });`',
     '  `await worker.call("process", payload, [transferables]); worker.on("ev", cb); worker.terminate();`',

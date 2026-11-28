@@ -864,4 +864,46 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
       localStorage.removeItem('gadgetos:offline_user:v1');
     }
   });
+
+  it('prioritizes window.LanguageModel BEFORE Firebase Cloud even when Firebase keys are configured, and probes multimodal vision availability accurately', async () => {
+    // Production regression guard: TEST_ENV has full VITE_FIREBASE_API_KEY + PROJECT_ID + APP_ID.
+    // When Chrome window.LanguageModel is available, it MUST run locally ($0, 0 network calls) instead of leaking to Firebase Cloud!
+    const origFetch = globalThis.fetch;
+    const networkSpy = vi.fn().mockRejectedValue(new Error('Network must NOT be called when local Nano is ready'));
+    globalThis.fetch = networkSpy as unknown as typeof fetch;
+
+    const availabilityMock = vi.fn().mockImplementation(async (opts?: { expectedInputs?: Array<{ type: string }> }) => {
+      const wantsImage = opts?.expectedInputs?.some((i) => i.type === 'image');
+      return wantsImage ? 'unavailable' : 'available';
+    });
+    const localPromptSpy = vi.fn().mockResolvedValue(
+      JSON.stringify({ risk: 'SAFE', explanation: '100% local via Priority 1 LanguageModel.' })
+    );
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: availabilityMock,
+      create: vi.fn().mockResolvedValue({
+        prompt: localPromptSpy,
+        destroy: vi.fn(),
+      }),
+    };
+
+    try {
+      const textAvail = await aiModuleExports.probeLocalNanoAvailability({ needsVision: false });
+      const visionAvail = await aiModuleExports.probeLocalNanoAvailability({ needsVision: true });
+      expect(textAvail).toBe('available');
+      expect(visionAvail).toBe('unavailable');
+
+      const res = await runNanoTask<{ risk: string; explanation: string }>(
+        sampleNanoTask,
+        { text: 'Check Priority 1 local execution with Firebase keys present.' },
+        { cfg: TEST_ENV }
+      );
+      expect(res.source).toBe('on_device');
+      expect(res.data.explanation).toContain('Priority 1 LanguageModel');
+      expect(localPromptSpy).toHaveBeenCalledTimes(1);
+      expect(networkSpy).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

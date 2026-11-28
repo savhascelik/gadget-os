@@ -41,15 +41,20 @@ export function isDirectChromeNanoAvailable(): boolean {
   return getBrowserLanguageModel() !== null;
 }
 
-export async function probeLocalNanoAvailability(): Promise<LocalNanoAvailability> {
+export async function probeLocalNanoAvailability(options?: {
+  needsVision?: boolean;
+}): Promise<LocalNanoAvailability> {
   const directLM = getBrowserLanguageModel();
   if (!directLM) return 'unavailable';
   if (typeof directLM.availability !== 'function') {
     return 'available';
   }
+  const expectedInputs: Array<{ type: 'text' | 'image' }> = options?.needsVision
+    ? [{ type: 'text' }, { type: 'image' }]
+    : [{ type: 'text' }];
   try {
     const status = await directLM.availability({
-      expectedInputs: [{ type: 'text' }],
+      expectedInputs,
       expectedOutputs: [{ type: 'text' }],
     });
     if (status === 'available' || status === 'readily') return 'available';
@@ -59,6 +64,38 @@ export async function probeLocalNanoAvailability(): Promise<LocalNanoAvailabilit
   } catch {
     return 'unavailable';
   }
+}
+
+export async function transcodeWebpToJpegIfNeeded(img: {
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  data: string;
+}): Promise<{ mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }> {
+  if (
+    img.mimeType !== 'image/webp' ||
+    typeof document === 'undefined' ||
+    typeof createImageBitmap !== 'function'
+  ) {
+    return img;
+  }
+  try {
+    const res = await fetch(`data:${img.mimeType};base64,${img.data}`);
+    const blob = await res.blob();
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width || 1;
+    canvas.height = bmp.height || 1;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return img;
+    ctx.drawImage(bmp, 0, 0);
+    const jpegUrl = canvas.toDataURL('image/jpeg', 0.92);
+    const match = /^data:image\/jpeg;base64,(.+)$/i.exec(jpegUrl);
+    if (match && match[1]) {
+      return { mimeType: 'image/jpeg', data: match[1] };
+    }
+  } catch {
+    // Keep original WebP payload when canvas transcoding is unavailable (e.g. JSDOM)
+  }
+  return img;
 }
 
 export function normalizeInlineImageData(

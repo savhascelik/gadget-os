@@ -1,3 +1,4 @@
+import { buildProvenanceGuardSnippet } from './provenanceGuardSnippet';
 import { buildUiBridgeSnippet } from './uiBridgeSnippet';
 import { buildWorkerBridgeSnippet } from './workerBridgeSnippet';
 
@@ -9,6 +10,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const safeChannel = JSON.stringify(RPC_BRIDGE_CHANNEL);
   const workerSnippet = buildWorkerBridgeSnippet();
   const uiSnippet = buildUiBridgeSnippet();
+  const provenanceSnippet = buildProvenanceGuardSnippet();
 
   return `
 (function() {
@@ -39,6 +41,9 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
     aiStatsListeners.forEach(function(fn) { try { fn(snap); } catch (_e) {} });
     if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       try { window.dispatchEvent(new CustomEvent('os:ai-stats', { detail: snap })); } catch (_e) {}
+    }
+    if (kind !== 'master') {
+      try { auditExecutionProvenance(res, snap); } catch (_e) {}
     }
   }
 
@@ -211,6 +216,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
 
   ${workerSnippet}
   ${uiSnippet}
+  ${provenanceSnippet}
 
   const osSdk = Object.freeze({
     gadgetId: GADGET_ID,

@@ -9,7 +9,7 @@ import {
   LocalNanoSetupRequiredError,
   resolveGenerativeModel,
 } from './firebaseClient';
-import { getBrowserLanguageModel } from './localNanoRuntime';
+import { getBrowserLanguageModel, transcodeWebpToJpegIfNeeded } from './localNanoRuntime';
 import { executeWithPooledNanoSession } from './nanoSessionPool';
 
 export interface ThreeStageCascadeParams {
@@ -35,7 +35,11 @@ export async function executeThreeStageNanoCascade(
     expectJsonMime,
   } = params;
 
-  const expectedModalities: Array<{ type: 'text' | 'image' }> = normalizedImage
+  const effectiveImage = normalizedImage
+    ? await transcodeWebpToJpegIfNeeded(normalizedImage)
+    : undefined;
+
+  const expectedModalities: Array<{ type: 'text' | 'image' }> = effectiveImage
     ? [{ type: 'text' }, { type: 'image' }]
     : [{ type: 'text' }];
 
@@ -49,88 +53,28 @@ export async function executeThreeStageNanoCascade(
           .join('\n\n')
       : systemPrompt;
 
-  const parts: Part[] = [];
-  if (rawText) parts.push({ type: 'text', text: rawText });
-  if (normalizedImage) parts.push({ type: 'inlineData', inlineData: normalizedImage });
-
   let textOut = '';
   let sourceOut: 'on_device' | 'in_cloud_fallback' = 'on_device';
   let executed = false;
 
-  if (normalizedImage) {
-    const directLM = getBrowserLanguageModel();
-    if (directLM && typeof directLM.availability === 'function') {
-      try {
-        const visionAvail = await directLM.availability({
-          expectedInputs: expectedModalities,
-          expectedOutputs: [{ type: 'text' }],
-        });
-        if (visionAvail === 'downloadable' || visionAvail === 'after-download') {
-          const warm = await directLM.create({
-            expectedInputs: expectedModalities,
-            expectedOutputs: [{ type: 'text' }],
-          });
-          warm.destroy?.();
-        }
-      } catch {
-        // Proceed to hybrid cascade
-      }
-    }
-  }
-
-  // Priority 1: Firebase AI Logic PREFER_ON_DEVICE
-  try {
-    const model = resolveGenerativeModel(
-      {
-        mode: InferenceMode.PREFER_ON_DEVICE,
-        onDeviceParams: {
-          createOptions: {
-            expectedInputs: expectedModalities,
-            expectedOutputs: [{ type: 'text' }],
-            ...(systemPrompt
-              ? { initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }] }
-              : {}),
-          },
-          ...(jsonConstraint ? { promptOptions: { responseConstraint: jsonConstraint } } : {}),
-        },
-        inCloudParams: {
-          model: cfg.fallbackModel,
-          ...(cloudSystemInstruction ? { systemInstruction: cloudSystemInstruction } : {}),
-          generationConfig: {
-            ...(expectJsonMime ? { responseMimeType: 'application/json' } : {}),
-            ...(firebaseSchema ? { responseSchema: firebaseSchema } : {}),
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          },
-        },
-      },
-      cfg
-    );
-
-    const result = await model.generateContent({ contents: [{ role: 'user', parts }] });
-    textOut = result.response.text();
-    sourceOut =
-      result.response.inferenceSource === InferenceSource.IN_CLOUD ? 'in_cloud_fallback' : 'on_device';
-    executed = true;
-  } catch (firebaseErr) {
-    if (isCustomModelProviderActive() && !getBrowserLanguageModel()) {
-      throw firebaseErr;
-    }
-  }
-
-  // Priority 2: Direct Chrome Built-in Gemini Nano (window.LanguageModel — $0.00 local, LRU session.clone() pool)
-  if (!executed) {
+  // Priority 1: Direct Chrome Built-in Gemini Nano (window.LanguageModel — $0.00 local, LRU session.clone() pool)
+  // Running native Chrome LanguageModel FIRST guarantees we never silently leak to Cloud Gemini when on-device Nano is available!
+  if (!isCustomModelProviderActive()) {
     const directLM = getBrowserLanguageModel();
     if (directLM) {
       try {
         const avail =
           typeof directLM.availability === 'function'
-            ? await directLM.availability({ expectedInputs: expectedModalities })
+            ? await directLM.availability({
+                expectedInputs: expectedModalities,
+                expectedOutputs: [{ type: 'text' }],
+              })
             : 'available';
         if (avail !== 'unavailable' && avail !== 'no') {
           const userContent: Array<{ type: string; value: unknown }> = [];
           if (rawText) userContent.push({ type: 'text', value: rawText });
-          if (normalizedImage) {
-            const blobRes = await fetch(`data:${normalizedImage.mimeType};base64,${normalizedImage.data}`);
+          if (effectiveImage) {
+            const blobRes = await fetch(`data:${effectiveImage.mimeType};base64,${effectiveImage.data}`);
             const blob = await blobRes.blob();
             const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
             userContent.push({ type: 'image', value: bitmap });
@@ -146,7 +90,85 @@ export async function executeThreeStageNanoCascade(
           executed = true;
         }
       } catch {
-        // Local Prompt API unavailable in this browser; proceed to Priority 3
+        // Local Prompt API unavailable or rejected modality in this browser; proceed to Firebase Hybrid / Cloud fallback
+      }
+    }
+  }
+
+  // Priority 2: Firebase AI Logic PREFER_ON_DEVICE (handles custom test providers & automatic Gemini Flash Lite cloud fallback)
+  if (!executed) {
+    const parts: Part[] = [];
+    if (rawText) parts.push({ type: 'text', text: rawText });
+    if (effectiveImage) parts.push({ type: 'inlineData', inlineData: effectiveImage });
+
+    try {
+      const model = resolveGenerativeModel(
+        {
+          mode: InferenceMode.PREFER_ON_DEVICE,
+          onDeviceParams: {
+            createOptions: {
+              expectedInputs: expectedModalities,
+              expectedOutputs: [{ type: 'text' }],
+              ...(systemPrompt
+                ? { initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }] }
+                : {}),
+            },
+            ...(jsonConstraint ? { promptOptions: { responseConstraint: jsonConstraint } } : {}),
+          },
+          inCloudParams: {
+            model: cfg.fallbackModel,
+            ...(cloudSystemInstruction ? { systemInstruction: cloudSystemInstruction } : {}),
+            generationConfig: {
+              ...(expectJsonMime ? { responseMimeType: 'application/json' } : {}),
+              ...(firebaseSchema ? { responseSchema: firebaseSchema } : {}),
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          },
+        },
+        cfg
+      );
+
+      const result = await model.generateContent({ contents: [{ role: 'user', parts }] });
+      textOut = result.response.text();
+      sourceOut =
+        result.response.inferenceSource === InferenceSource.IN_CLOUD ? 'in_cloud_fallback' : 'on_device';
+      executed = true;
+    } catch (firebaseErr) {
+      if (isCustomModelProviderActive()) {
+        if (!getBrowserLanguageModel()) {
+          throw firebaseErr;
+        }
+        // Custom test provider threw (e.g. simulated 403 App Check) while window.LanguageModel mock is present
+        const directLM = getBrowserLanguageModel();
+        if (directLM) {
+          try {
+            const avail =
+              typeof directLM.availability === 'function'
+                ? await directLM.availability({ expectedInputs: expectedModalities })
+                : 'available';
+            if (avail !== 'unavailable' && avail !== 'no') {
+              const userContent: Array<{ type: string; value: unknown }> = [];
+              if (rawText) userContent.push({ type: 'text', value: rawText });
+              if (effectiveImage) {
+                const blobRes = await fetch(`data:${effectiveImage.mimeType};base64,${effectiveImage.data}`);
+                const blob = await blobRes.blob();
+                const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : blob;
+                userContent.push({ type: 'image', value: bitmap });
+              }
+              textOut = await executeWithPooledNanoSession({
+                directLM,
+                expectedModalities,
+                systemPrompt,
+                userContent,
+                jsonConstraint,
+              });
+              sourceOut = 'on_device';
+              executed = true;
+            }
+          } catch {
+            // Proceed to Priority 3
+          }
+        }
       }
     }
   }
@@ -168,7 +190,7 @@ export async function executeThreeStageNanoCascade(
           responseJsonSchema: firebaseSchema
             ? (JSON.parse(JSON.stringify(firebaseSchema)) as Record<string, unknown>)
             : undefined,
-          inlineImage: normalizedImage,
+          inlineImage: effectiveImage,
         });
         textOut = fallbackRes.text;
         sourceOut = 'in_cloud_fallback';

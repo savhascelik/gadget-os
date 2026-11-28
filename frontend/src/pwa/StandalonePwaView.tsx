@@ -133,22 +133,21 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
     };
   }, [slug]);
 
-  useEffect(() => {
-    let cancelled = false;
-    probeLocalNanoAvailability()
-      .then((avail) => {
-        if (!cancelled) setLocalNanoReady(avail === 'available');
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const needsVision = useMemo(
+    () => Boolean(record?.spec.nanoTasks.some((t) => t.modality === 'image_and_text')),
+    [record]
+  );
 
   useEffect(() => {
-    if (record && typeof document !== 'undefined') {
-      document.title = `${record.title} — ${dict.brand.name}`;
-    }
+    let cancelled = false;
+    probeLocalNanoAvailability({ needsVision })
+      .then((avail) => { if (!cancelled) setLocalNanoReady(avail === 'available' || avail === 'downloadable'); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [needsVision]);
+
+  useEffect(() => {
+    if (record && typeof document !== 'undefined') document.title = `${record.title} — ${dict.brand.name}`;
   }, [dict.brand.name, record]);
 
   useEffect(() => {
@@ -170,14 +169,18 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
     });
   }, [meshBus, record, toolRegistry]);
 
+  const effectiveLocalReady =
+    localNanoReady && !(activity.state === 'completed' && activity.source !== 'on_device');
   const hybridBadgeLabel =
     activity.state === 'completed'
       ? activity.source === 'on_device'
         ? `On-Device Nano ($0.00) · ${activity.latencyMs}ms`
-        : `Hybrid Cloud Active · ${activity.latencyMs}ms`
+        : `Cloud Fallback · ${activity.latencyMs}ms`
       : localNanoReady
         ? 'On-Device Nano ($0.00)'
-        : 'Hybrid Cloud Active';
+        : needsVision && isDirectChromeNanoAvailable()
+          ? 'Vision Flag Needed · Cloud Fallback'
+          : 'Hybrid Cloud Active';
 
   if (loading) {
     return (
@@ -230,7 +233,7 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
         record={record}
         theme={theme}
         dict={dict}
-        localNanoReady={localNanoReady}
+        localNanoReady={effectiveLocalReady}
         hybridBadgeLabel={hybridBadgeLabel}
         pwaInstall={pwaInstall}
         inboxOpen={inboxOpen}
