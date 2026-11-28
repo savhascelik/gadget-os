@@ -574,9 +574,10 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
 
     (globalThis as Record<string, unknown>).LanguageModel = {
       availability: vi.fn().mockResolvedValue('available'),
-      create: vi.fn().mockImplementation(async (opts: { initialPrompts?: Array<{ content?: Array<{ value?: string }> }> }) => {
+      create: vi.fn().mockImplementation(async (opts: { initialPrompts?: Array<{ content?: string | Array<{ value?: string }> }> }) => {
         createCount += 1;
-        const sysLabel = opts.initialPrompts?.[0]?.content?.[0]?.value ?? `sys_${createCount}`;
+        const rawSys = opts.initialPrompts?.[0]?.content;
+        const sysLabel = typeof rawSys === 'string' ? rawSys : (rawSys?.[0]?.value ?? `sys_${createCount}`);
         return {
           clone: vi.fn().mockImplementation(async () => {
             const cid = ++cloneCount;
@@ -899,8 +900,53 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
         { cfg: TEST_ENV }
       );
       expect(res.source).toBe('on_device');
+      expect(res.modelUsed).toBe('gemini-nano');
       expect(res.data.explanation).toContain('Priority 1 LanguageModel');
       expect(localPromptSpy).toHaveBeenCalledTimes(1);
+      expect(networkSpy).not.toHaveBeenCalled();
+
+      // When Chrome has LanguageModel for text, but Multimodal Vision flag is OFF ('unavailable'),
+      // an image Nano call MUST NOT secretly call Cloud Gemini — it must throw LocalNanoSetupRequiredError!
+      await expect(
+        runNanoTask(
+          sampleNanoTask,
+          {
+            text: 'Analyze meal calories',
+            imageBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          },
+          { cfg: TEST_ENV }
+        )
+      ).rejects.toThrow(/Multimodal Gemini Nano Vision flag/i);
+      expect(networkSpy).not.toHaveBeenCalled();
+
+      // When Chrome's constrained decoder throws NotSupportedError on responseConstraint,
+      // it MUST stay on Local Gemini Nano using prompt-level JSON instructions (0 cloud leak)!
+      let callAttempt = 0;
+      (globalThis as Record<string, unknown>).LanguageModel = {
+        availability: vi.fn().mockResolvedValue('available'),
+        create: vi.fn().mockResolvedValue({
+          prompt: vi.fn().mockImplementation(async (_msg: unknown, opts?: { responseConstraint?: object }) => {
+            callAttempt += 1;
+            if (opts?.responseConstraint) {
+              const err = new Error('Schema keyword unsupported');
+              err.name = 'NotSupportedError';
+              throw err;
+            }
+            return JSON.stringify({ risk: 'WATCH', explanation: 'Stayed 100% on local Nano!' });
+          }),
+          destroy: vi.fn(),
+        }),
+      };
+
+      const retryRes = await runNanoTask<{ risk: string; explanation: string }>(
+        sampleNanoTask,
+        { text: 'Clause with complex schema' },
+        { cfg: TEST_ENV }
+      );
+      expect(callAttempt).toBe(2);
+      expect(retryRes.source).toBe('on_device');
+      expect(retryRes.modelUsed).toBe('gemini-nano');
+      expect(retryRes.data.explanation).toBe('Stayed 100% on local Nano!');
       expect(networkSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = origFetch;

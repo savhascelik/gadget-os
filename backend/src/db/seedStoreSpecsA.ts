@@ -65,7 +65,7 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
     <span id="statusPill" class="os-badge os-mono">Idle</span>
     <div class="os-row">
       <button id="copyCsvBtn" type="button" class="os-btn">Copy CSV</button>
-      <button id="runBtn" type="button" class="os-btn os-btn-primary">Extract Locally ($0.00)</button>
+      <button id="runBtn" type="button" class="os-btn os-btn-primary">Extract Snip</button>
     </div>
   </div>
   <div id="outSummary" class="os-mono" style="font-size:12px;color:var(--os-text-secondary);"></div>
@@ -93,8 +93,8 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
       td1.textContent = item.label || ''; td2.className = 'os-mono'; td2.textContent = item.value || '';
       tr.appendChild(td1); tr.appendChild(td2); rowsBody.appendChild(tr);
     });
-    statusPill.className = 'os-badge os-badge-local os-mono';
-    statusPill.textContent = (res.source === 'on_device' ? 'Local Nano ($0.00)' : 'Cloud Fallback') + ' · ' + res.latencyMs + 'ms';
+    statusPill.className = res.source === 'on_device' ? 'os-badge os-badge-local os-mono' : 'os-badge os-badge-amber os-mono';
+    statusPill.textContent = (res.modelUsed || (res.source === 'on_device' ? 'gemini-nano' : 'cloud-fallback')) + ' · ' + res.latencyMs + 'ms';
   });
   document.getElementById('copyCsvBtn').addEventListener('click', function(){
     window.os.clipboard.copy(['label,value'].concat(rows.map(function(r){ return JSON.stringify(r.label||'')+','+JSON.stringify(r.value||''); })).join('\\n'));
@@ -174,7 +174,7 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
   <div class="os-row" style="justify-content:space-between;">
     <span id="badge" class="os-badge os-mono">Ready</span>
     <div class="os-row">
-      <button id="parseBtn" type="button" class="os-btn os-btn-primary">Analyze Scope ($0.00)</button>
+      <button id="parseBtn" type="button" class="os-btn os-btn-primary">Analyze Scope</button>
       <button id="sowBtn" type="button" class="os-btn os-btn-master">Draft SOW Guardrail (Cloud)</button>
     </div>
   </div>
@@ -250,7 +250,7 @@ export const STORE_SPECS_A: SeededStoreListingSpec[] = [
   </div>
   <div class="os-row" style="justify-content:space-between;">
     <span id="perOut" class="os-mono" style="font-size:16px;font-weight:600;color:var(--os-emerald-text);">$0.00 / person</span>
-    <button id="scanBtn" type="button" class="os-btn os-btn-primary">Scan with Nano ($0.00)</button>
+    <button id="scanBtn" type="button" class="os-btn os-btn-primary">Scan Receipt</button>
   </div>
 </div>
 <script>

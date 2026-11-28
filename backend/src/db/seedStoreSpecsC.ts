@@ -60,7 +60,7 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
     <div class="os-stack">
       <span class="os-label">Cropped JPEG Region</span>
       <canvas id="cropCanvas" width="200" height="110" style="width:100%;border-radius:8px;border:1px solid var(--os-border);background:#0D0F14;"></canvas>
-      <button id="ocrBtn" type="button" class="os-btn os-btn-primary">OCR Crop ($0.00)</button>
+      <button id="ocrBtn" type="button" class="os-btn os-btn-primary">OCR Crop</button>
     </div>
   </div>
   <div class="os-row" style="justify-content:space-between;">
@@ -125,8 +125,8 @@ export const STORE_SPECS_C: SeededStoreListingSpec[] = [
     const res = await window.os.ai.nano('crop_ocr', { text: 'Crop ' + dims.textContent, imageBase64: jpegUrl, mimeType: 'image/jpeg' });
     const d = (res && res.data) || {};
     outEl.textContent = (d.regionLabel ? '[' + d.regionLabel + '] ' : '') + (d.transcribedText || '') + (d.detectedAmount ? ' ($' + d.detectedAmount + ')' : '');
-    statusEl.className = 'os-badge os-badge-local os-mono';
-    statusEl.textContent = (res.source === 'on_device' ? 'Local Nano ($0.00)' : 'Hybrid Cloud') + ' · ' + res.latencyMs + 'ms';
+    statusEl.className = res.source === 'on_device' ? 'os-badge os-badge-local os-mono' : 'os-badge os-badge-amber os-mono';
+    statusEl.textContent = (res.modelUsed || (res.source === 'on_device' ? 'gemini-nano' : 'cloud-fallback')) + ' · ' + res.latencyMs + 'ms';
     window.os.outbox.send({ label: d.regionLabel || 'crop', text: d.transcribedText || '', total: Number(d.detectedAmount || 0) }, { topic: 'ocr.extracted' });
   });
   redraw();
@@ -199,7 +199,7 @@ Audit Webhook Export | 260</textarea>
   <div class="os-row" style="justify-content:space-between;">
     <span id="busBadge" class="os-badge os-mono">Bus: Listening (quote.ready)</span>
     <div class="os-row">
-      <button id="replyBtn" type="button" class="os-btn os-btn-primary">Draft Reply ($0.00 Nano)</button>
+      <button id="replyBtn" type="button" class="os-btn os-btn-primary">Draft Reply</button>
       <button id="amendBtn" type="button" class="os-btn os-btn-master">Escalation: Legal Clause (&gt;$500)</button>
     </div>
   </div>

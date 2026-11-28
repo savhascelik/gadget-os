@@ -18,20 +18,25 @@ export const WindowExecutionPill: React.FC<WindowExecutionPillProps> = ({
   const isLight = theme === 'light';
 
   if (activity.state === 'running_nano') {
+    const hasLocal = isDirectChromeNanoAvailable();
     return (
       <span
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-          isLight
-            ? 'border-emerald-600/35 bg-emerald-600/10 text-[#059669]'
-            : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+          hasLocal
+            ? isLight
+              ? 'border-emerald-600/35 bg-emerald-600/10 text-[#059669]'
+              : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+            : isLight
+              ? 'border-sky-600/35 bg-sky-500/10 text-sky-700'
+              : 'border-sky-400/35 bg-sky-400/15 text-sky-200'
         }`}
       >
         <span
           className={`h-1.5 w-1.5 animate-ping rounded-full ${
-            isLight ? 'bg-[#059669]' : 'bg-emerald-400'
+            hasLocal ? (isLight ? 'bg-[#059669]' : 'bg-emerald-400') : isLight ? 'bg-sky-600' : 'bg-sky-400'
           }`}
         />
-        <span>Running Nano...</span>
+        <span>{hasLocal ? 'Running gemini-nano...' : 'Running Cloud Fallback...'}</span>
       </span>
     );
   }
@@ -86,7 +91,7 @@ export const WindowExecutionPill: React.FC<WindowExecutionPillProps> = ({
         >
           <span className={`h-1.5 w-1.5 rounded-full ${isLight ? 'bg-sky-600' : 'bg-sky-400'}`} />
           <span>
-            {dict.windowChrome.cloudFallbackBadge} · {activity.latencyMs}ms
+            {activity.modelUsed ?? dict.windowChrome.cloudFallbackBadge} · {activity.latencyMs}ms
           </span>
         </span>
       );

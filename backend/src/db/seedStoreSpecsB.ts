@@ -61,7 +61,7 @@ export const STORE_SPECS_B: SeededStoreListingSpec[] = [
   <div class="os-row" style="justify-content:space-between;">
     <span id="riskPill" class="os-badge os-mono">Untested</span>
     <div class="os-row">
-      <button id="triageBtn" type="button" class="os-btn os-btn-primary">Triage Locally ($0.00)</button>
+      <button id="triageBtn" type="button" class="os-btn os-btn-primary">Triage Clause</button>
       <button id="redlineBtn" type="button" class="os-btn os-btn-master">Draft Redline (Cloud)</button>
     </div>
   </div>
@@ -131,7 +131,7 @@ export const STORE_SPECS_B: SeededStoreListingSpec[] = [
   <textarea id="draftIn" class="os-textarea" placeholder="Paste rough message draft..."></textarea>
   <div class="os-row" style="justify-content:space-between;">
     <span id="wordMeta" class="os-badge os-mono">0 words</span>
-    <button id="polishBtn" type="button" class="os-btn os-btn-primary">Polish with Nano ($0.00)</button>
+    <button id="polishBtn" type="button" class="os-btn os-btn-primary">Polish Draft</button>
   </div>
   <div id="variantsOut" class="os-stack"></div>
 </div>
@@ -213,7 +213,7 @@ export const STORE_SPECS_B: SeededStoreListingSpec[] = [
     <span id="scrubStat" class="os-badge os-mono">0 secrets redacted</span>
     <div class="os-row">
       <button id="scrubBtn" type="button" class="os-btn">Scrub PII Only</button>
-      <button id="diagBtn" type="button" class="os-btn os-btn-primary">Scrub & Diagnose ($0.00)</button>
+      <button id="diagBtn" type="button" class="os-btn os-btn-primary">Scrub &amp; Diagnose</button>
     </div>
   </div>
   <pre id="diagOut" class="os-mono" style="margin:0;white-space:pre-wrap;font-size:12px;color:var(--os-emerald-text);"></pre>

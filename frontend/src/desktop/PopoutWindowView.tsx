@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Moon, Radio, Sliders, Sun } from 'lucide-react';
+import { isDirectChromeNanoAvailable } from '../ai/hybridEngine';
 import { readOfflineGadgets } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import { findDefaultGadgetBySlugOrId } from '../gadgets';
@@ -109,8 +110,10 @@ export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
             }`}
           >
             {activity.state === 'completed'
-              ? `${activity.source === 'on_device' ? 'Local Nano' : 'Cloud'} · ${activity.latencyMs}ms`
-              : dict.windowChrome.localBadge}
+              ? `${activity.source === 'on_device' ? 'gemini-nano' : activity.modelUsed ?? 'Cloud'} · ${activity.latencyMs}ms`
+              : isDirectChromeNanoAvailable()
+                ? dict.windowChrome.localBadge
+                : dict.windowChrome.cloudFallbackBadge}
           </span>
           <button
             type="button"

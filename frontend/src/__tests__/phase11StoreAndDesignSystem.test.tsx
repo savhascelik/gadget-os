@@ -190,7 +190,7 @@ describe('Phase 11 — Google Play Editorial Store Redesign & Shadcn/Geist Gadge
     const productPage = await screen.findByTestId('store-product-page');
     expect(productPage.className).toContain('bg-white');
     expect(productPage.textContent).not.toMatch(/\b0\s+installs\b/i);
-    expect(within(productPage).getByText(/0\.00 cr · Runs Locally/i)).toBeInTheDocument();
+    expect(within(productPage).getByText(/On-Device · gemini-nano|Hybrid · gemini-3\.5-flash-lite/i)).toBeInTheDocument();
 
     // Navigate back to Store and verify StoreStudioLauncher carries draft prompt into /studio CommandDock
     fireEvent.click(within(productPage).getByTestId('platform-nav-store'));

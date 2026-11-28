@@ -5,7 +5,6 @@ import type {
   NanoTaskInput,
   RuntimeInferenceSource,
 } from '../ai/gadgetSpec';
-import { dispatchOpenNanoFlagsGuide } from '../ai/firebaseClient';
 import { runAdHocNanoPrompt, runMasterTask, runNanoTask } from '../ai/hybridEngine';
 import type { GadgetRpcRequest } from './iframeDocument';
 import type { OsMeshBus } from './meshBus';
@@ -19,6 +18,7 @@ export type SandboxActivityState =
       state: 'completed';
       taskId: string;
       source: RuntimeInferenceSource;
+      modelUsed?: string;
       latencyMs: number;
     }
   | { state: 'error'; message: string };
@@ -116,6 +116,7 @@ async function executeTrackedNanoCall(
     state: 'completed',
     taskId,
     source: res.source,
+    modelUsed: res.modelUsed,
     latencyMs: res.latencyMs,
   });
   return res;
@@ -189,6 +190,7 @@ export async function dispatchGadgetRpcCall(
         state: 'completed',
         taskId,
         source: res.source,
+        modelUsed: res.modelUsed,
         latencyMs: res.latencyMs,
       });
       return res;
@@ -243,11 +245,6 @@ export async function dispatchGadgetRpcCall(
         await navigator.clipboard.writeText(text);
       }
       return { copied: true };
-    }
-
-    case 'os.openNanoGuide': {
-      dispatchOpenNanoFlagsGuide();
-      return { opened: true };
     }
 
     case 'runtime.error': {

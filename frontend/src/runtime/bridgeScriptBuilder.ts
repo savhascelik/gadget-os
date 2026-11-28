@@ -1,4 +1,3 @@
-import { buildProvenanceGuardSnippet } from './provenanceGuardSnippet';
 import { buildUiBridgeSnippet } from './uiBridgeSnippet';
 import { buildWorkerBridgeSnippet } from './workerBridgeSnippet';
 
@@ -10,7 +9,6 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const safeChannel = JSON.stringify(RPC_BRIDGE_CHANNEL);
   const workerSnippet = buildWorkerBridgeSnippet();
   const uiSnippet = buildUiBridgeSnippet();
-  const provenanceSnippet = buildProvenanceGuardSnippet();
 
   return `
 (function() {
@@ -23,12 +21,14 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const inboxListeners = new Set();
   const toolActionHandlers = new Map();
   const aiStatsListeners = new Set();
-  const aiStatsState = { localCalls: 0, cloudFallbackCalls: 0, masterCalls: 0, totalCalls: 0, totalLatencyMs: 0, estimatedUsdSaved: 0 };
+  const aiStatsState = { localCalls: 0, cloudFallbackCalls: 0, masterCalls: 0, totalCalls: 0, totalLatencyMs: 0, estimatedUsdSaved: 0, lastSource: null, lastModelUsed: null };
 
   function recordAiCallStat(kind, res) {
     const latency = res && typeof res.latencyMs === 'number' ? res.latencyMs : 0;
     aiStatsState.totalCalls += 1;
     aiStatsState.totalLatencyMs += latency;
+    aiStatsState.lastSource = (res && res.source) || null;
+    aiStatsState.lastModelUsed = (res && res.modelUsed) || null;
     if (kind === 'master' || (res && res.source === 'cloud_master_delegated')) {
       aiStatsState.masterCalls += 1;
     } else if (res && res.source === 'in_cloud_fallback') {
@@ -41,9 +41,6 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
     aiStatsListeners.forEach(function(fn) { try { fn(snap); } catch (_e) {} });
     if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       try { window.dispatchEvent(new CustomEvent('os:ai-stats', { detail: snap })); } catch (_e) {}
-    }
-    if (kind !== 'master') {
-      try { auditExecutionProvenance(res, snap); } catch (_e) {}
     }
   }
 
@@ -216,7 +213,6 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
 
   ${workerSnippet}
   ${uiSnippet}
-  ${provenanceSnippet}
 
   const osSdk = Object.freeze({
     gadgetId: GADGET_ID,

@@ -174,13 +174,13 @@ export const StandalonePwaView: React.FC<StandalonePwaViewProps> = ({
   const hybridBadgeLabel =
     activity.state === 'completed'
       ? activity.source === 'on_device'
-        ? `On-Device Nano ($0.00) · ${activity.latencyMs}ms`
-        : `Cloud Fallback · ${activity.latencyMs}ms`
+        ? `On-Device · gemini-nano ($0.00) · ${activity.latencyMs}ms`
+        : `${activity.modelUsed ?? cfg.fallbackModel} · ${activity.latencyMs}ms`
       : localNanoReady
-        ? 'On-Device Nano ($0.00)'
+        ? 'On-Device · gemini-nano ($0.00)'
         : needsVision && isDirectChromeNanoAvailable()
-          ? 'Vision Flag Needed · Cloud Fallback'
-          : 'Hybrid Cloud Active';
+          ? 'Enable Chrome Vision Flag'
+          : `Cloud Fallback · ${cfg.fallbackModel}`;
 
   if (loading) {
     return (

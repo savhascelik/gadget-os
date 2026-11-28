@@ -101,6 +101,7 @@ export type RuntimeInferenceSource =
 export interface InferenceExecutionResult<T = Record<string, unknown>> {
   data: T;
   source: RuntimeInferenceSource;
+  modelUsed?: string;
   latencyMs: number;
   delegatedReason?: string;
 }

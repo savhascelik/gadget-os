@@ -167,9 +167,23 @@ export const StoreProductPage: React.FC<StoreProductPageProps> = ({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{detail.title}</h1>
-                    <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${isLight ? 'border-emerald-600/30 bg-emerald-50 text-[#065F46]' : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'}`}>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
+                        nanoStatus === 'ready'
+                          ? isLight
+                            ? 'border-emerald-600/30 bg-emerald-50 text-[#065F46]'
+                            : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                          : isLight
+                            ? 'border-sky-600/30 bg-sky-50 text-sky-800'
+                            : 'border-sky-400/35 bg-sky-400/15 text-sky-200'
+                      }`}
+                    >
                       <Cpu size={11} strokeWidth={1.5} />
-                      <span>0.00 cr · Runs Locally</span>
+                      <span>
+                        {nanoStatus === 'ready'
+                          ? 'On-Device · gemini-nano ($0.00)'
+                          : `Hybrid · ${cfg.fallbackModel}`}
+                      </span>
                     </span>
                   </div>
                   <p className={`mt-1.5 text-sm ${isLight ? 'text-slate-600' : 'text-zinc-300'}`}>{detail.subtitle}</p>

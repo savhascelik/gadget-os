@@ -206,7 +206,7 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
     expect(window.location.pathname).toBe('/store/nda-scanner');
 
     const headerDetail = await within(productPage).findByTestId('store-detail-nda-scanner');
-    expect(within(headerDetail).getByText(/0\.00 cr · Runs Locally/i)).toBeInTheDocument();
+    expect(within(headerDetail).getByText(/On-Device · gemini-nano|Hybrid · gemini-3\.5-flash-lite/i)).toBeInTheDocument();
     expect(within(productPage).getByText('3-Tier Hybrid Brain Architecture')).toBeInTheDocument();
 
     // Inline Live App Stage renders active sandboxed iframe immediately when no static screenshots exist

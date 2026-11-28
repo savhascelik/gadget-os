@@ -20,7 +20,7 @@ export interface BrowserLanguageModelStatic {
   create(options?: {
     expectedInputs?: Array<Record<string, unknown>>;
     expectedOutputs?: Array<Record<string, unknown>>;
-    initialPrompts?: Array<{ role: string; content: Array<{ type: string; value: string }> }>;
+    initialPrompts?: Array<{ role: string; content: string }>;
     monitor?: (m: {
       addEventListener: (ev: 'downloadprogress', cb: (e: { loaded: number }) => void) => void;
     }) => void;

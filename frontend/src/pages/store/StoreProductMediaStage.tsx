@@ -84,7 +84,7 @@ export const StoreProductMediaStage: React.FC<StoreProductMediaStageProps> = ({
             }`}
           >
             <Play size={12} strokeWidth={1.5} />
-            <span>Try App Live ($0.00)</span>
+            <span>Try App Live</span>
           </button>
 
           <button
@@ -119,8 +119,10 @@ export const StoreProductMediaStage: React.FC<StoreProductMediaStageProps> = ({
             >
               <Cpu size={11} strokeWidth={1.5} />
               <span>
-                {activity.source === 'on_device' ? 'On-Device Nano' : 'Hybrid Safety Net'} ·{' '}
-                {activity.latencyMs}ms
+                {activity.source === 'on_device'
+                  ? 'On-Device · gemini-nano ($0.00)'
+                  : `Cloud · ${activity.modelUsed ?? 'gemini-3.5-flash-lite'}`}{' '}
+                · {activity.latencyMs}ms
               </span>
             </span>
           </div>
@@ -172,7 +174,7 @@ export const StoreProductMediaStage: React.FC<StoreProductMediaStageProps> = ({
                   }`}
                 >
                   <Play size={12} strokeWidth={1.5} />
-                  <span>Try App Live ($0.00)</span>
+                  <span>Try App Live</span>
                 </button>
               </div>
             </div>
@@ -182,7 +184,7 @@ export const StoreProductMediaStage: React.FC<StoreProductMediaStageProps> = ({
                 No static screenshots uploaded — try the live interactive app directly
               </p>
               <p className={`mt-1 text-xs ${isLight ? 'text-[#475569]' : 'text-zinc-400'}`}>
-                Runs inside an isolated zero-exfiltration sandbox on your device for $0.00.
+                Runs inside an isolated zero-exfiltration sandbox with live model telemetry.
               </p>
               <button
                 type="button"

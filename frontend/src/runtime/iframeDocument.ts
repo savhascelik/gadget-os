@@ -20,7 +20,6 @@ export type GadgetRpcMethod =
   | 'storage.get'
   | 'storage.set'
   | 'clipboard.copy'
-  | 'os.openNanoGuide'
   | 'runtime.error';
 
 export interface GadgetRpcRequest {

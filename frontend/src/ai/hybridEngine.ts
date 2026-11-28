@@ -65,7 +65,12 @@ export async function runMasterTask<T = Record<string, unknown>>(
   });
 
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
-  return { data: JSON.parse(stripJsonCodeFences(cloudRes.text)) as T, source: 'cloud_master', latencyMs };
+  return {
+    data: JSON.parse(stripJsonCodeFences(cloudRes.text)) as T,
+    source: 'cloud_master',
+    modelUsed: cloudRes.modelUsed || cfg.architectModel,
+    latencyMs,
+  };
 }
 
 export async function runNanoTask<T = Record<string, unknown>>(
@@ -112,7 +117,7 @@ export async function runNanoTask<T = Record<string, unknown>>(
     : baseInstruction;
 
   const startedAt = performance.now();
-  const { rawJsonText, resolvedSource } = await scheduler.schedule(priority, () =>
+  const { rawJsonText, resolvedSource, modelUsed } = await scheduler.schedule(priority, () =>
     executeThreeStageNanoCascade({
       cfg,
       rawText,
@@ -151,6 +156,7 @@ export async function runNanoTask<T = Record<string, unknown>>(
     return {
       data: masterResult.data,
       source: 'cloud_master_delegated',
+      modelUsed: masterResult.modelUsed,
       delegatedReason: delegationReason,
       latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
     };
@@ -171,7 +177,7 @@ export async function runNanoTask<T = Record<string, unknown>>(
     }).catch(() => undefined);
   }
 
-  return { data: parsed as T, source: resolvedSource, latencyMs };
+  return { data: parsed as T, source: resolvedSource, modelUsed, latencyMs };
 }
 
 export async function runAdHocNanoPrompt<T = Record<string, unknown>>(
