@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeHybridCloudGeneration } from '../ai/cloudBridge';
 import { resetFirebaseRuntimeCache } from '../ai/firebaseClient';
+import { runNanoTask } from '../ai/hybridEngine';
 import { registerAccount } from '../api/authMeClient';
 import { backendClient } from '../api/backendClient';
 import { creditsAiClient } from '../api/creditsAiClient';
@@ -219,6 +220,25 @@ describe('Phase 12 — Client Security Lockdown, Read-Only Wallet & Mandatory Ba
       const sentPayload = JSON.parse(String((spyFetch.mock.calls[0][1] as RequestInit).body));
       expect(sentPayload.modelId).toBeUndefined();
     }
+
+    // Verify runNanoTask ALSO never bypasses Backend Auth/Cap via direct client Firebase calls!
+    delete (globalThis as Record<string, unknown>).LanguageModel;
+    const zeroDirectFirebaseSpy = vi.fn().mockRejectedValue(new Error('No network expected for unauthenticated guest'));
+    vi.stubGlobal('fetch', zeroDirectFirebaseSpy);
+    await expect(
+      runNanoTask(
+        {
+          id: 'triage',
+          label: 'Triage',
+          modality: 'text',
+          instruction: 'Classify',
+          fields: [{ name: 'status', type: 'string', description: 'Status', required: true }],
+        },
+        { text: 'Anonymous bot trying to trigger Firebase billing without login' },
+        { cfg: envWithClientKeys }
+      )
+    ).rejects.toThrow(/Local Gemini Nano is not enabled/i);
+    expect(zeroDirectFirebaseSpy).not.toHaveBeenCalled();
   });
 
   it('5. enforces zero /admin routes in frontend/src and strict Zero God-Components line limits', () => {

@@ -30,7 +30,7 @@ jobs:
       - name: Run backend and frontend verification suite
         run: npm test
 
-      - name: Build production frontend bundle
+      - name: Build production frontend bundle (Zero Client API Keys — All Cloud AI Gated by Backend)
         env:
           VITE_APP_NAME: GadgetOS
           VITE_APP_TAGLINE: Cloud Gemini builds the app once. Local Gemini Nano runs it forever for $0.
@@ -39,15 +39,6 @@ jobs:
           VITE_DEFAULT_THEME: dark
           VITE_API_BASE_URL: https://gadgetos-api.tweezing.app/api/v1
           VITE_SANDBOX_ORIGIN: https://gadgetos-api.tweezing.app
-          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: gadget-os.firebaseapp.com
-          VITE_FIREBASE_PROJECT_ID: gadget-os
-          VITE_FIREBASE_STORAGE_BUCKET: gadget-os.firebasestorage.app
-          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
-          VITE_RECAPTCHA_SITE_KEY: ${{ secrets.VITE_RECAPTCHA_SITE_KEY }}
-          VITE_APPCHECK_DEBUG: 'false'
-          VITE_APPCHECK_DEBUG_TOKEN: ''
           VITE_ARCHITECT_MODEL: gemini-3.8-flash
           VITE_FALLBACK_MODEL: gemini-3.5-flash-lite
           VITE_MAX_NANO_SCHEMA_FIELDS: '6'

@@ -48,6 +48,7 @@ describe('Repository Secret-Leakage, Brand Isolation & Zero God-Files Guardrails
       'README.md',
       'firebase.json',
       '.firebaserc',
+      '.github/workflows/firebase-hosting.yml',
     ];
 
     for (const relPath of explicitRelFiles) {
@@ -127,6 +128,13 @@ describe('Repository Secret-Leakage, Brand Isolation & Zero God-Files Guardrails
     expect(kv.get('VITE_APP_DOMAIN')).toBe('gadget-os.web.app');
     expect(kv.get('JUDGE_INVITE_CODE')).toBe('change-me-judge-invite-code');
     expect(kv.get('JWT_SECRET')).toContain('change-me');
+
+    const wfPath = path.join(REPO_ROOT, '.github', 'workflows', 'firebase-hosting.yml');
+    if (fs.existsSync(wfPath)) {
+      const wfRaw = fs.readFileSync(wfPath, 'utf8');
+      expect(wfRaw).not.toContain('VITE_FIREBASE_API_KEY');
+      expect(wfRaw).not.toContain('VITE_FIREBASE_APP_ID');
+    }
   });
 
   it('enforces <= 300 lines per .ts module inside backend/src (Zero God-Files)', () => {
