@@ -1,7 +1,7 @@
 /**
- * Optional zero-dependency Shadcn/Geist UI micro-helpers (`window.os.ui`) injected
- * into the Gadget sandbox so compiled apps can render crisp stroke-1.6 Lucide vector
- * icons, non-blocking toasts, and accessible animated tabs offline (`connect-src 'none'`).
+ * Zero-dependency Shadcn/Geist UI micro-helpers (`window.os.ui`) injected
+ * into the Gadget sandbox: crisp stroke-1.65 Lucide vector icons, non-blocking toasts,
+ * accessible animated tabs, and 100% honest live telemetry (`[data-os-telemetry]`).
  */
 export function buildUiBridgeSnippet(): string {
   return `
@@ -84,10 +84,51 @@ export function buildUiBridgeSnippet(): string {
     return { activate: activate };
   }
 
+  function formatHonestTelemetryLabel(snap) {
+    if (!snap || !snap.totalCalls || !snap.lastModelUsed) {
+      return { text: 'AI Ready · 0 calls', tier: 'idle' };
+    }
+    const ms = typeof snap.lastLatencyMs === 'number' && snap.lastLatencyMs > 0 ? (' · ' + snap.lastLatencyMs + 'ms') : '';
+    if (snap.lastSource === 'on_device') {
+      return { text: snap.lastModelUsed + ' · On-Device ($0.00)' + ms, tier: 'on_device' };
+    }
+    return { text: snap.lastModelUsed + ' · Cloud' + ms, tier: 'cloud' };
+  }
+
+  function syncTelemetryDomNodes(rootEl, snap) {
+    const scope = rootEl || (typeof document !== 'undefined' ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    const nodes = scope.querySelectorAll('[data-os-telemetry]');
+    if (!nodes || !nodes.length) return;
+    const formatted = formatHonestTelemetryLabel(snap || aiStatsState);
+    Array.from(nodes).forEach(function(el) {
+      el.textContent = formatted.text;
+      if (typeof el.setAttribute === 'function') {
+        el.setAttribute('data-os-source', formatted.tier);
+      }
+    });
+  }
+
+  function bindTelemetry(targetEl) {
+    if (targetEl && typeof targetEl.setAttribute === 'function' && !targetEl.hasAttribute('data-os-telemetry')) {
+      targetEl.setAttribute('data-os-telemetry', '');
+    }
+    syncTelemetryDomNodes(targetEl && targetEl.querySelectorAll ? targetEl : undefined, aiStatsState);
+    syncTelemetryDomNodes(undefined, aiStatsState);
+    const handler = function(s) { syncTelemetryDomNodes(undefined, s); };
+    aiStatsListeners.add(handler);
+    return function unbind() { aiStatsListeners.delete(handler); };
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('DOMContentLoaded', function() { syncTelemetryDomNodes(undefined, aiStatsState); });
+  }
+
   const osUi = Object.freeze({
     icon: renderIconSvg,
     toast: showToast,
-    bindTabs: bindTabs
+    bindTabs: bindTabs,
+    bindTelemetry: bindTelemetry
   });
 `.trim();
 }

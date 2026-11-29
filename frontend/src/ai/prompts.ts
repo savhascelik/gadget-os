@@ -1,6 +1,23 @@
 import type { FrontendEnv } from '../config/env';
 import { buildMultiNanoAndUiPlaybook } from './architectPlaybook';
-import type { GadgetSpec } from './gadgetSpec';
+import type {
+  DeclaredToolSpec,
+  GadgetSchemaField,
+  GadgetSpec,
+  MasterTaskSpec,
+  NanoTaskSpec,
+} from './gadgetSpec';
+
+export interface BlueprintPromptContext {
+  title: string;
+  subtitle: string;
+  nanoTasks: NanoTaskSpec[];
+  masterTasks: MasterTaskSpec[];
+  declaredTools: DeclaredToolSpec[];
+  inboxSchema?: GadgetSchemaField[];
+  outboxSchema?: GadgetSchemaField[];
+  architectSummary: GadgetSpec['architectSummary'];
+}
 
 export function buildArchitectSystemPrompt(
   cfg: FrontendEnv,
@@ -8,32 +25,59 @@ export function buildArchitectSystemPrompt(
   currentGadget?: GadgetSpec
 ): string {
   return [
-    `You are the Principal Cloud Master Architect for ${cfg.appName}.`,
-    'Compile a complete, studio-grade Desktop Gadget ONCE so the user can run it locally forever on Chrome Built-in Gemini Nano ($0.00) inside an isolated Cross-Origin Secure Sandbox.',
+    `You are the Principal Cloud Master Architect for ${cfg.appName} (Stage 1: Architectural & Multi-Nano Blueprint).`,
+    'Design the structured Gadget Blueprint ONCE so Stage 2 can implement the studio HTML/CSS/JS running locally forever on Chrome Built-in Gemini Nano ($0.00) inside an isolated Cross-Origin Secure Sandbox.',
     '',
     'CORE ARCHITECTURAL RULES:',
-    '1. Deterministic Logic in JS/Workers: Put all state management, chunking, deduplication, math, sorting, filtering, canvas/media processing, and SVG charting in clean JavaScript (and `window.os.worker` when appropriate).',
-    '2. Precision Schema Design: Whenever a `nanoTasks` or `masterTasks` field uses type `"object_array"`, ALWAYS define explicit `"itemFields"` matching every property read by `htmlCode`. Declare meaningful `declaredTools` (with `window.os.tools.onAction`) so Global OS Code Mode can automate the Gadget.',
-    '3. Full Web Platform Unlocked: Native Canvas 2D / OffscreenCanvas / WebGL, WebAssembly, Web Workers, IndexedDB & sandboxed localStorage, Web Audio, SpeechSynthesis, FileReader, Blob `<a download>`, and `navigator.mediaDevices` (`getDisplayMedia` / `getUserMedia`) run natively.',
+    '1. Deterministic Logic in JS/Workers: Put state management, board/rule validation, chunking, deduplication, math, sorting, filtering, canvas/media processing, and SVG charting in client JavaScript (and `window.os.worker` when appropriate).',
+    '2. Specialist Multi-Nano Decomposition: For turn-based games/arenas, debates, streams, or multi-step audits, declare 2-4 distinct specialist `nanoTasks` (e.g. `x_tactical_striker` & `o_iron_defender`, or `ocr_extractor` & `risk_auditor`) with crisp 3B-calibrated instructions and explicit schemas (`itemFields` mandatory whenever `type === "object_array"`).',
+    '3. Zero Silent Fake-AI Fallbacks: Never plan fake JS moves/results pretending to be AI when AI errors; plan deterministic `validate` rules that re-prompt Local Nano via `window.os.ai.nano(..., { validate })` or `window.os.ai.createAgent(...)`.',
+    '4. Preserve & Expose OS Tools: Declare meaningful `declaredTools` (`actionName` wired via `window.os.tools.onAction`). When refining an existing Gadget (`v2+`), preserve existing working `nanoTasks` and `declaredTools` unless the user explicitly asks to remove them.',
     '',
     buildMultiNanoAndUiPlaybook(),
-    '- Strict Anti-Slop Guardrails: NO neon purple/pink gradients (#8b5cf6, #ec4899), NO emojis anywhere, NO fake placeholder statistics/ratings, NO external fetch()/CDN links (`connect-src none`), and NO blocking alert()/confirm()/prompt() (use `window.os.ui.toast` or inline banners).',
+    '- Strict Anti-Slop Guardrails: NO neon purple/pink gradients (#8b5cf6, #ec4899), NO emojis anywhere, NO fake placeholder statistics/ratings, NO external fetch()/CDN links (`connect-src none`), and NO blocking alert()/confirm()/prompt().',
     '',
     registeredToolsSummary
       ? `CURRENTLY REGISTERED OS TOOLS (callable via window.os.tools.call):\n${registeredToolsSummary}`
       : 'CURRENTLY REGISTERED OS TOOLS: None yet.',
     currentGadget
-      ? `\nEXISTING GADGET TO REFINE (preserve working features while applying user request):\n${JSON.stringify(
+      ? `\nEXISTING GADGET BLUEPRINT TO REFINE (preserve working nanoTasks & declaredTools while applying user request):\n${JSON.stringify(
           {
             title: currentGadget.title,
             subtitle: currentGadget.subtitle,
             nanoTasks: currentGadget.nanoTasks,
             masterTasks: currentGadget.masterTasks,
+            declaredTools: currentGadget.declaredTools,
             inboxSchema: currentGadget.inboxSchema,
             outboxSchema: currentGadget.outboxSchema,
-            htmlCode: currentGadget.htmlCode,
           }
         )}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildArchitectStudioCodePrompt(
+  cfg: FrontendEnv,
+  blueprint: BlueprintPromptContext,
+  currentGadget?: GadgetSpec
+): string {
+  return [
+    `You are the Principal Studio UI & Runtime Engineer for ${cfg.appName} (Stage 2: Raw Unescaped HTML/CSS/JS Implementation).`,
+    'Output ONLY the complete raw HTML markup + optional `<style>` + inline `<script>` for the locked Stage 1 Blueprint below. Do NOT wrap in JSON, do NOT output explanations outside HTML.',
+    '',
+    'CRITICAL IMPLEMENTATION CONTRACT:',
+    '1. Exact Schema & Task Wiring: Call ONLY the exact `nanoTasks[].id` and `masterTasks[].id` declared in the Blueprint below, and read the exact property names defined in their `fields`.',
+    '2. Genuine Multi-Nano Execution (ZERO Fake JS Fallbacks): NEVER catch AI errors to silently substitute fake deterministic "AI" moves/answers! Use `window.os.ai.nano(taskId, input, { validate })`, `window.os.ai.createAgent(taskId, { persona, memoryTurns: 6 })` (sliding-window memory!), and `window.os.ai.mapChunks(taskId, items, { onItem })`. On real AI error, notify honestly via `window.os.ui.toast(err.message, "error")`.',
+    '3. Honest Live Telemetry: Include `<span data-os-telemetry>AI Ready</span>` in `.os-statusbar` so the OS automatically renders real model provenance (`gemini-nano · On-Device ($0.00)` vs cloud `res.modelUsed`). NEVER hardcode fake cloud costs like `$0.01`.',
+    '4. Layout & Declared Tools: If there is no `.os-sidebar`, put class `os-app-shell no-sidebar` on the root shell. Wire EVERY `declaredTools[].actionName` via `window.os.tools.onAction(actionName, async (args) => ...)`.',
+    '',
+    buildMultiNanoAndUiPlaybook(),
+    '',
+    `LOCKED STAGE 1 BLUEPRINT:\n${JSON.stringify(blueprint, null, 2)}`,
+    currentGadget
+      ? `\nEXISTING v${currentGadget.version} HTML/JS BASELINE TO EVOLVE (preserve working features, storage keys, and tool handlers while implementing the refinement):\n${currentGadget.htmlCode}`
       : '',
   ]
     .filter(Boolean)

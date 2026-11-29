@@ -1016,7 +1016,136 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
 
     const repaired = await compileGadgetWithMaster('Build arena studio', { cfg: TEST_ENV });
     expect(compileAttempts).toBe(2);
-    expect(seenPrompts[1]).toContain('COMPILER INTEGRITY CHECK FAILED');
+    expect(seenPrompts[1]).toContain('DETERMINISTIC GADGET LINTER REJECTED');
     expect(repaired.gadget.htmlCode).toContain('</script>');
+  });
+
+  it('executes 2-Stage Blueprint -> Raw Unescaped HTML compilation, preserves v1 declaredTools & nanoTasks on v2, and enforces lintGadgetHtml + Anti-Fake-AI rules', async () => {
+    const sysPrompt = buildArchitectSystemPrompt(TEST_ENV, '');
+    expect(sysPrompt).toContain('STRICT ANTI-FAKE-AI RULE');
+    expect(sysPrompt).toContain('createAgent');
+    expect(sysPrompt).toContain('mapChunks');
+    expect(sysPrompt).toContain('validate');
+
+    // Verify lintGadgetHtml catches unknown window.os methods and fake $0.01 cloud cost literals
+    const badSdkLint = aiModuleExports.lintGadgetHtml(
+      '<div>App</div><script>window.os.storage.save("k", 1); const lbl = ok ? "$0.00" : "$0.01";</script>'
+    );
+    expect(badSdkLint.valid).toBe(false);
+    expect(badSdkLint.blockingIssues.map((i) => i.rule)).toContain('unknown-os-member');
+    expect(badSdkLint.blockingIssues.map((i) => i.rule)).toContain('fake-cost-literal');
+
+    // Existing v1 Gadget with declaredTools + x_striker Nano specialist
+    const existingV1: aiModuleExports.GadgetSpec = {
+      id: 'gad_duel_v1',
+      slug: 'duel-arena',
+      title: 'Duel Arena',
+      subtitle: 'v1 arena',
+      iconName: 'Play',
+      version: 1,
+      windowSize: { width: 680, height: 580 },
+      nanoTasks: [
+        {
+          id: 'x_striker',
+          label: 'X Striker',
+          modality: 'text',
+          instruction: 'Aggressive X player.',
+          fields: [{ name: 'moveIndex', type: 'integer', description: '0..8', required: true }],
+        },
+      ],
+      masterTasks: [],
+      declaredTools: [
+        {
+          name: 'duel.reset',
+          description: 'Reset board',
+          actionName: 'reset',
+          inputSchema: {},
+        },
+      ],
+      architectSummary: {
+        deterministicJs: 'Board validation',
+        taughtToNano: 'X Striker',
+        reservedForMaster: 'None',
+      },
+      htmlCode: '<div class="os-app-shell no-sidebar">v1</div>',
+    };
+
+    const stageConfigs: Array<Record<string, unknown>> = [];
+    let callNum = 0;
+    setModelProviderForTesting({
+      getModel(params) {
+        const hp = params as HybridParams;
+        stageConfigs.push((hp.inCloudParams?.generationConfig ?? {}) as Record<string, unknown>);
+        return {
+          generateContent: vi.fn().mockImplementation(async () => {
+            callNum += 1;
+            if (callNum === 1) {
+              // Stage 1: Blueprint JSON ONLY (no htmlCode! Omits v1 x_striker & duel.reset to test preservation!)
+              return {
+                response: {
+                  text: () =>
+                    JSON.stringify({
+                      title: 'Duel Arena Pro',
+                      subtitle: 'X Striker vs O Defender',
+                      slug: 'duel-arena',
+                      iconName: 'Play',
+                      windowWidth: 720,
+                      windowHeight: 620,
+                      nanoTasks: [
+                        {
+                          id: 'o_defender',
+                          label: 'O Defender',
+                          modality: 'text',
+                          instruction: 'Defensive O player.',
+                          fields: [{ name: 'moveIndex', type: 'integer', description: '0..8', required: true }],
+                        },
+                      ],
+                      declaredTools: [],
+                      architectSummary: {
+                        deterministicJs: 'Turn engine',
+                        taughtToNano: 'Dual specialists',
+                        reservedForMaster: 'None',
+                      },
+                    }),
+                },
+              };
+            }
+            if (callNum === 2) {
+              // Stage 2 Attempt 1: Contains forbidden fake '$0.01' literal -> rejected by lintGadgetHtml!
+              return {
+                response: {
+                  text: () =>
+                    '```html\n<div class="os-app-shell no-sidebar">Duel</div><script>const bad = isDev ? "$0.00" : "$0.01";</script>\n```',
+                },
+              };
+            }
+            // Stage 2 Repair Attempt: Raw HTML with unescaped double quotes inside JS ("Start AI Match") + honest data-os-telemetry!
+            return {
+              response: {
+                text: () =>
+                  '```html\n<div class="os-app-shell no-sidebar"><div class="os-duel-bar"><div class="os-agent-card" data-active="true"><div class="os-agent-role">X</div><div class="os-agent-thought">Ready</div></div></div><div class="os-board-grid"><button class="os-board-cell"></button></div><div class="os-statusbar"><span data-os-telemetry>AI Ready</span></div></div><script>(async () => { const hint = \'Click "Start AI Match" to begin\'; const agentX = window.os.ai.createAgent(\'x_striker\', { memoryTurns: 6 }); const agentO = window.os.ai.createAgent(\'o_defender\', { memoryTurns: 6 }); window.os.tools.onAction(\'reset\', async () => ({ hint, x: agentX.taskId, o: agentO.taskId })); })();</script>\n```',
+              },
+            };
+          }),
+        } as unknown as GenerativeModel;
+      },
+    });
+
+    const v2 = await compileGadgetWithMaster('Add O Defender AI vs AI mode', {
+      currentGadget: existingV1,
+      cfg: TEST_ENV,
+    });
+
+    expect(callNum).toBe(3);
+    // Stage 1 used JSON responseMimeType; Stage 2 used raw text (no responseMimeType!)
+    expect(stageConfigs[0].responseMimeType).toBe('application/json');
+    expect(stageConfigs[1].responseMimeType).toBeUndefined();
+    // Preserved BOTH x_striker (from v1) AND o_defender (from v2) + preserved duel.reset declaredTool!
+    expect(v2.gadget.version).toBe(2);
+    expect(v2.gadget.nanoTasks.map((t) => t.id)).toEqual(['o_defender', 'x_striker']);
+    expect(v2.gadget.declaredTools.map((t) => t.name)).toEqual(['duel.reset']);
+    // Preserved unescaped double quotes inside JS intact!
+    expect(v2.gadget.htmlCode).toContain('Click "Start AI Match" to begin');
+    expect(v2.gadget.htmlCode).toContain('data-os-telemetry');
   });
 });

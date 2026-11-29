@@ -18,6 +18,7 @@ export { executePreparedCloudAi, type CloudExecutionSuccessPayload } from './aiJ
 
 export type CloudTaskType =
   | 'compile_gadget'
+  | 'compile_gadget_code'
   | 'master_task'
   | 'code_mode'
   | 'generate_svg_icon'
@@ -25,6 +26,7 @@ export type CloudTaskType =
 
 const ALLOWED_TASK_TYPES = new Set<CloudTaskType>([
   'compile_gadget',
+  'compile_gadget_code',
   'master_task',
   'code_mode',
   'generate_svg_icon',

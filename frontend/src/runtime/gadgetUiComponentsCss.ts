@@ -160,4 +160,44 @@ body:has(.os-app-shell) { padding: 0; height: 100vh; overflow: hidden; }
 .os-toast[data-variant="success"] { border-color: var(--os-emerald-border); color: var(--os-emerald-text); }
 .os-toast[data-variant="warn"] { border-color: var(--os-amber-border); color: var(--os-amber-text); }
 .os-toast[data-variant="error"] { border-color: var(--os-danger-border); color: var(--os-danger-text); }
+
+[data-os-telemetry] {
+  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px;
+  font-variant-numeric: tabular-nums; color: var(--os-text-secondary);
+}
+[data-os-telemetry][data-os-source="on_device"] { color: var(--os-emerald-text); }
+[data-os-telemetry][data-os-source="cloud"] { color: var(--os-amber-text); }
+
+.os-board-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  width: min(100%, 340px); aspect-ratio: 1 / 1; margin: 0 auto;
+}
+.os-board-cell {
+  display: flex; align-items: center; justify-content: center;
+  font-size: clamp(24px, 6vw, 38px); font-weight: 700; border-radius: var(--os-radius-md);
+  border: 1px solid var(--os-border-strong); background: var(--os-surface-elevated);
+  color: var(--os-text); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+.os-board-cell:hover:not(:disabled) { background: var(--os-surface-hover); border-color: var(--os-emerald-border); }
+.os-board-cell:active:not(:disabled) { transform: scale(0.98); }
+
+.os-duel-bar {
+  display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); width: 100%;
+}
+.os-agent-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  background: var(--os-surface); border: 1px solid var(--os-border); border-radius: var(--os-radius-md);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.os-agent-card[data-active="true"], .os-agent-card.active {
+  border-color: var(--os-emerald-border); background: var(--os-emerald-soft);
+}
+.os-agent-role {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-size: 11.5px; font-weight: 600; color: var(--os-text);
+}
+.os-agent-thought {
+  font-size: 12px; line-height: 1.45; color: var(--os-text-secondary);
+  min-height: 20px; word-break: break-word;
+}
 `.trim();

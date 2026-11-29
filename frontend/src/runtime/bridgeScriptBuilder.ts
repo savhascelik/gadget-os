@@ -1,3 +1,4 @@
+import { buildAiBridgeSnippet } from './aiBridgeSnippet';
 import { buildUiBridgeSnippet } from './uiBridgeSnippet';
 import { buildWorkerBridgeSnippet } from './workerBridgeSnippet';
 
@@ -7,6 +8,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const safeGadgetId = JSON.stringify(gadgetId);
   const safeNonce = JSON.stringify(instanceNonce);
   const safeChannel = JSON.stringify(RPC_BRIDGE_CHANNEL);
+  const aiSnippet = buildAiBridgeSnippet();
   const workerSnippet = buildWorkerBridgeSnippet();
   const uiSnippet = buildUiBridgeSnippet();
 
@@ -21,14 +23,15 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
   const inboxListeners = new Set();
   const toolActionHandlers = new Map();
   const aiStatsListeners = new Set();
-  const aiStatsState = { localCalls: 0, cloudFallbackCalls: 0, masterCalls: 0, totalCalls: 0, totalLatencyMs: 0, estimatedUsdSaved: 0, lastSource: null, lastModelUsed: null };
+  const aiStatsState = { localCalls: 0, cloudFallbackCalls: 0, masterCalls: 0, totalCalls: 0, totalLatencyMs: 0, lastLatencyMs: 0, estimatedUsdSaved: 0, lastSource: null, lastModelUsed: null };
 
   function recordAiCallStat(kind, res) {
     const latency = res && typeof res.latencyMs === 'number' ? res.latencyMs : 0;
     aiStatsState.totalCalls += 1;
     aiStatsState.totalLatencyMs += latency;
+    aiStatsState.lastLatencyMs = latency;
     aiStatsState.lastSource = (res && res.source) || null;
-    aiStatsState.lastModelUsed = (res && res.modelUsed) || null;
+    aiStatsState.lastModelUsed = (res && res.modelUsed) || (res && res.source === 'on_device' ? 'gemini-nano' : null);
     if (kind === 'master' || (res && res.source === 'cloud_master_delegated')) {
       aiStatsState.masterCalls += 1;
     } else if (res && res.source === 'in_cloud_fallback') {
@@ -38,6 +41,7 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       aiStatsState.estimatedUsdSaved = Number((aiStatsState.estimatedUsdSaved + 0.005).toFixed(4));
     }
     const snap = Object.assign({}, aiStatsState);
+    syncTelemetryDomNodes(undefined, snap);
     aiStatsListeners.forEach(function(fn) { try { fn(snap); } catch (_e) {} });
     if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       try { window.dispatchEvent(new CustomEvent('os:ai-stats', { detail: snap })); } catch (_e) {}
@@ -187,32 +191,9 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
     }, '*');
   });
 
-  const nanoFn = function(taskId, input) {
-    const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.nano', { taskId: taskId, input: normalized }, 120000).then(function(r) {
-      recordAiCallStat('nano', r);
-      return r;
-    });
-  };
-
-  const promptFn = function(input) {
-    const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.prompt', { input: normalized }, 120000).then(function(r) {
-      recordAiCallStat('prompt', r);
-      return r;
-    });
-  };
-
-  const masterFn = function(taskId, input) {
-    const normalized = typeof input === 'string' ? { text: input } : (input || {});
-    return sendRpc('ai.master', { taskId: taskId, input: normalized }, 180000).then(function(r) {
-      recordAiCallStat('master', r);
-      return r;
-    });
-  };
-
-  ${workerSnippet}
   ${uiSnippet}
+  ${aiSnippet}
+  ${workerSnippet}
 
   const osSdk = Object.freeze({
     gadgetId: GADGET_ID,
@@ -221,6 +202,8 @@ export function buildInjectedBridgeScript(gadgetId: string, instanceNonce: strin
       run: nanoFn,
       prompt: promptFn,
       master: masterFn,
+      createAgent: createSpecialistAgent,
+      mapChunks: mapChunksSequentially,
       stats: function() { return Object.assign({}, aiStatsState); },
       onStats: function(fn) {
         if (typeof fn !== 'function') return function noop() {};

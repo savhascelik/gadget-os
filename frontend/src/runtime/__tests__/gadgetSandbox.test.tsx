@@ -771,4 +771,164 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
       URL.revokeObjectURL = origRevokeObjectURL;
     }
   });
+
+  it('executes Multi-Nano primitives (validate retry, sliding-window createAgent without context overflow, mapChunks) and honest data-os-telemetry', async () => {
+    for (const cls of ['.os-board-grid', '.os-board-cell', '.os-duel-bar', '.os-agent-card', '[data-os-telemetry]']) {
+      expect(GADGET_UI_CSS).toContain(cls);
+    }
+
+    const bridgeCode = buildInjectedBridgeScript('gad_multi_nano_arena', 'nonce_arena_1');
+    const winListeners = new Map<string, Array<(ev: unknown) => unknown>>();
+    const capturedRpcInputs: Array<Record<string, unknown>> = [];
+    let rpcCallIndex = 0;
+
+    const telemetrySpan = document.createElement('span');
+    telemetrySpan.setAttribute('data-os-telemetry', '');
+    const container = document.createElement('div');
+    container.appendChild(telemetrySpan);
+
+    const fakeDoc = {
+      documentElement: { setAttribute: vi.fn(), classList: { toggle: vi.fn() } },
+      querySelector: (sel: string) => container.querySelector(sel),
+      querySelectorAll: (sel: string) => container.querySelectorAll(sel),
+      addEventListener: vi.fn(),
+    };
+
+    const fakeWin: Record<string, unknown> = {
+      parent: {
+        postMessage: (msg: Record<string, unknown>) => {
+          if (msg.method === 'ai.nano') {
+            rpcCallIndex += 1;
+            const params = msg.params as { taskId: string; input: Record<string, unknown> };
+            capturedRpcInputs.push(params.input);
+
+            // Call 1 returns occupied cell 4 -> rejected by validate; Call 2 returns open cell 2!
+            let resultPayload: Record<string, unknown>;
+            if (params.taskId === 'move_decider' && rpcCallIndex === 1) {
+              resultPayload = {
+                data: { moveIndex: 4 },
+                source: 'on_device',
+                modelUsed: 'gemini-nano',
+                latencyMs: 18,
+              };
+            } else if (params.taskId === 'cloud_audit') {
+              resultPayload = {
+                data: { verdict: 'WARN' },
+                source: 'in_cloud_fallback',
+                modelUsed: 'gemini-3.5-flash-lite',
+                latencyMs: 410,
+              };
+            } else {
+              resultPayload = {
+                data: { moveIndex: 2, turnSeen: rpcCallIndex },
+                source: 'on_device',
+                modelUsed: 'gemini-nano',
+                latencyMs: 24,
+              };
+            }
+
+            queueMicrotask(() => {
+              (winListeners.get('message') ?? []).forEach((fn) =>
+                fn({
+                  data: {
+                    __osBridge: RPC_BRIDGE_CHANNEL,
+                    direction: 'host_to_gadget',
+                    instanceNonce: 'nonce_arena_1',
+                    requestId: msg.requestId,
+                    eventType: 'rpc_response',
+                    ok: true,
+                    result: resultPayload,
+                  },
+                })
+              );
+            });
+          }
+        },
+      },
+      addEventListener: (type: string, fn: (ev: unknown) => unknown) => {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type)!.push(fn);
+      },
+    };
+
+    new Function('window', 'document', bridgeCode)(fakeWin, fakeDoc);
+
+    const os = fakeWin.os as {
+      ai: {
+        nano: (
+          taskId: string,
+          input: unknown,
+          opts?: { validate?: (data: { moveIndex: number }) => boolean | string; maxRetries?: number }
+        ) => Promise<{ data: { moveIndex: number } }>;
+        createAgent: (
+          taskId: string,
+          opts?: { persona?: string; memoryTurns?: number }
+        ) => {
+          send: (input: unknown, opts?: unknown) => Promise<{ data: Record<string, unknown> }>;
+          observe: (note: string) => void;
+          history: () => unknown[];
+          reset: () => void;
+        };
+        mapChunks: (
+          taskId: string,
+          items: string[],
+          opts?: { onItem?: (res: unknown, idx: number, total: number) => void }
+        ) => Promise<{ items: unknown[]; completed: number; sources: { on_device: number; cloud: number } }>;
+      };
+      ui: { bindTelemetry: (el?: Element) => () => void };
+    };
+
+    // 1. Initial telemetry is honest idle state
+    os.ui.bindTelemetry(container);
+    expect(telemetrySpan.textContent).toBe('AI Ready · 0 calls');
+    expect(telemetrySpan.getAttribute('data-os-source')).toBe('idle');
+
+    // 2. Constraint validate retry re-prompts Local Nano when cell 4 is occupied
+    const occupied = new Set([4]);
+    const moveRes = await os.ai.nano(
+      'move_decider',
+      { text: 'Board: [ - - - / - X - / - - - ]' },
+      {
+        validate: (d) =>
+          occupied.has(d.moveIndex)
+            ? 'Cell 4 is already occupied; pick from [0,1,2,3,5,6,7,8].'
+            : true,
+      }
+    );
+    expect(moveRes.data.moveIndex).toBe(2);
+    expect(capturedRpcInputs).toHaveLength(2);
+    expect(String(capturedRpcInputs[1].text)).toContain('CONSTRAINT VIOLATION ON ATTEMPT 1');
+    expect(String(capturedRpcInputs[1].text)).toContain('Cell 4 is already occupied');
+    expect(telemetrySpan.textContent).toBe('gemini-nano · On-Device ($0.00) · 24ms');
+    expect(telemetrySpan.getAttribute('data-os-source')).toBe('on_device');
+
+    // 3. Sliding-window createAgent caps history strictly at memoryTurns=3 (zero QuotaExceededError bloat!)
+    const agent = os.ai.createAgent('x_striker', {
+      persona: 'Aggressive corner tactician',
+      memoryTurns: 3,
+    });
+    agent.observe('Opponent opened at center');
+    for (let t = 1; t <= 4; t += 1) {
+      await agent.send(`Turn ${t} board state`);
+    }
+    expect(agent.history()).toHaveLength(3);
+    const lastAgentPrompt = String(capturedRpcInputs[capturedRpcInputs.length - 1].text);
+    expect(lastAgentPrompt).toContain('[SLIDING MEMORY — LAST 3 TURNS]');
+    expect(lastAgentPrompt).not.toContain('Opponent opened at center'); // slid out cleanly!
+    expect(capturedRpcInputs[capturedRpcInputs.length - 1].systemPrompt).toBe('Aggressive corner tactician');
+    agent.reset();
+    expect(agent.history()).toHaveLength(0);
+
+    // 4. mapChunks runs sequentially and updates honest Cloud telemetry without fake $0.01
+    const progressIndices: number[] = [];
+    const batchRes = await os.ai.mapChunks('cloud_audit', ['Clause 1', 'Clause 2'], {
+      onItem: (_r, idx) => progressIndices.push(idx),
+    });
+    expect(progressIndices).toEqual([0, 1]);
+    expect(batchRes.completed).toBe(2);
+    expect(batchRes.sources.cloud).toBe(2);
+    expect(telemetrySpan.textContent).toBe('gemini-3.5-flash-lite · Cloud · 410ms');
+    expect(telemetrySpan.textContent).not.toContain('$0.01');
+    expect(telemetrySpan.getAttribute('data-os-source')).toBe('cloud');
+  });
 });

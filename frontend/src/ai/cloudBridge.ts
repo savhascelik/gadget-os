@@ -12,6 +12,7 @@ import {
 
 export type CloudBridgeTaskType =
   | 'compile_gadget'
+  | 'compile_gadget_code'
   | 'master_task'
   | 'code_mode'
   | 'generate_svg_icon'

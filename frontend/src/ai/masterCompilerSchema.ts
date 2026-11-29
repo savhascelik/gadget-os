@@ -1,6 +1,6 @@
 import { Schema, type ObjectSchema } from 'firebase/ai';
 
-export function buildMasterCompilerSchema(): ObjectSchema {
+export function buildMasterBlueprintSchema(): ObjectSchema {
   const itemSubFieldSchema = Schema.object({
     properties: {
       name: Schema.string({ description: 'camelCase sub-property name on each array item' }),
@@ -33,7 +33,7 @@ export function buildMasterCompilerSchema(): ObjectSchema {
       }),
       itemFields: Schema.array({
         description:
-          'Mandatory when type is object_array: define exact sub-properties read by htmlCode on each array element',
+          'Mandatory when type is object_array: define exact sub-properties read by UI code on each array element',
         items: itemSubFieldSchema,
       }),
     },
@@ -42,14 +42,14 @@ export function buildMasterCompilerSchema(): ObjectSchema {
 
   const nanoTaskSchema = Schema.object({
     properties: {
-      id: Schema.string({ description: 'snake_case task identifier called via window.os.ai.nano' }),
-      label: Schema.string({ description: 'Clean English human-readable task title' }),
+      id: Schema.string({ description: 'snake_case task identifier called via window.os.ai.nano / createAgent / mapChunks' }),
+      label: Schema.string({ description: 'Clean English human-readable specialist title' }),
       modality: Schema.enumString({
         description: 'Input modality handled by Gemini Nano',
         enum: ['text', 'image_and_text'],
       }),
       instruction: Schema.string({
-        description: 'Compact, unambiguous single-turn system instruction calibrated for a 3B model',
+        description: 'Compact, unambiguous specialist instruction calibrated for a 3B model',
       }),
       fields: Schema.array({
         description: 'Flat JSON fields (maximum 6) locked onto Gemini Nano output',
@@ -80,7 +80,7 @@ export function buildMasterCompilerSchema(): ObjectSchema {
     properties: {
       name: Schema.string({ description: 'Dot-namespaced tool name, e.g. receipts.extract' }),
       description: Schema.string({ description: 'What capability this tool exposes to the OS' }),
-      actionName: Schema.string({ description: 'Action identifier handled inside the Gadget or JS body' }),
+      actionName: Schema.string({ description: 'Action identifier handled via window.os.tools.onAction' }),
       parameters: Schema.array({
         description: 'Typed input parameters accepted when OS Code Mode calls this tool',
         items: itemSubFieldSchema,
@@ -98,13 +98,13 @@ export function buildMasterCompilerSchema(): ObjectSchema {
       subtitle: Schema.string({ description: 'One-line utility description' }),
       slug: Schema.string({ description: 'kebab-case identifier' }),
       iconName: Schema.string({
-        description: 'Lucide icon name such as Receipt, FileText, ShieldCheck, Kanban, Calculator',
+        description: 'Lucide icon name such as Receipt, FileText, ShieldCheck, Kanban, Calculator, Play',
       }),
       windowWidth: Schema.integer({ description: 'Recommended desktop window width in px (520-920)' }),
       windowHeight: Schema.integer({ description: 'Recommended desktop window height in px (420-720)' }),
       nanoTasks: Schema.array({
         description:
-          '1 to 4 focused local Gemini Nano ($0.00) specialist tasks (single task for simple utilities, or multi-stage specialist tasks such as perception/OCR -> triage/sentiment/audit for layered workflows)',
+          '1 to 4 focused local Gemini Nano ($0.00) specialist tasks (single task for simple utilities, or multi-specialist personas/stages for games, arenas, streams, and batch pipelines)',
         items: nanoTaskSchema,
       }),
       masterTasks: Schema.array({
@@ -120,31 +120,25 @@ export function buildMasterCompilerSchema(): ObjectSchema {
         items: declaredToolSchema,
       }),
       inboxSchema: Schema.array({
-        description:
-          'Optional structured input fields accepted when other Gadgets send messages to this Gadget Inbox',
+        description: 'Optional structured input fields accepted when other Gadgets send messages to Inbox',
         items: fieldSchema,
       }),
       outboxSchema: Schema.array({
-        description:
-          'Optional structured output fields emitted by this Gadget via window.os.outbox.send',
+        description: 'Optional structured output fields emitted via window.os.outbox.send',
         items: fieldSchema,
       }),
       architectSummary: Schema.object({
         properties: {
           deterministicJs: Schema.string({
-            description: 'Summary of deterministic math/UI state handled in client JavaScript',
+            description: 'Summary of deterministic math/UI state/validation handled in client JS',
           }),
           taughtToNano: Schema.string({
-            description: 'Summary of atomic perception/extraction taught to Local Gemini Nano ($0)',
+            description: 'Summary of specialist roles taught to Local Gemini Nano ($0)',
           }),
           reservedForMaster: Schema.string({
             description: 'Summary of complex reasoning reserved for Cloud Master escalation',
           }),
         },
-      }),
-      htmlCode: Schema.string({
-        description:
-          'Complete standalone HTML body + inline <script> using gadget-ui.css classes and window.os SDK',
       }),
     },
     optionalProperties: [
@@ -156,6 +150,8 @@ export function buildMasterCompilerSchema(): ObjectSchema {
     ],
   });
 }
+
+export const buildMasterCompilerSchema = buildMasterBlueprintSchema;
 
 export function buildCodeModeResponseSchema(): ObjectSchema {
   return Schema.object({
