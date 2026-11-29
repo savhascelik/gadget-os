@@ -22,6 +22,7 @@ export interface AuthenticatedWorkspaceSectionProps {
   onNavigateStore: () => void;
   onContinueReturnTo: () => void;
   onOpenInStudio: (gadgetId: string) => void;
+  onOpenBrainIde?: (slug: string) => void;
   onManageShare: (gadgetId: string) => void;
   onOpenStoreProduct: (storeSlug: string) => void;
   onOpenPwa: (slug: string) => void;
@@ -38,6 +39,7 @@ export const AuthenticatedWorkspaceSection: React.FC<AuthenticatedWorkspaceSecti
   onNavigateStore,
   onContinueReturnTo,
   onOpenInStudio,
+  onOpenBrainIde,
   onManageShare,
   onOpenStoreProduct,
   onOpenPwa,
@@ -264,6 +266,7 @@ export const AuthenticatedWorkspaceSection: React.FC<AuthenticatedWorkspaceSecti
                 isStarter={isStarter}
                 theme={theme}
                 onOpenStudio={() => onOpenInStudio(record.id)}
+                onOpenBrainIde={onOpenBrainIde ? () => onOpenBrainIde(record.slug) : undefined}
                 onManageShare={() => onManageShare(record.id)}
                 onOpenStoreProduct={onOpenStoreProduct}
                 onOpenPwa={() => onOpenPwa(record.storeSlug || record.slug)}

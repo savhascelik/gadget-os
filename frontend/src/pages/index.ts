@@ -1,6 +1,7 @@
 export * from './StorePlatformHeader';
 export * from './AuthPage';
 export * from './PublishGadgetPage';
+export * from './studio/GadgetStudioIdePage';
 export * from './store/StoreHeroShowcase';
 export * from './store/StoreCategoryRail';
 export * from './store/StoreExplorePage';

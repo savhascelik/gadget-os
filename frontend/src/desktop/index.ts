@@ -1,5 +1,4 @@
 export * from './GadgetIcon';
-export * from './InspectBrainDrawer';
 export * from './GadgetWindow';
 export * from './MenuBar';
 export * from './SettingsModal';

@@ -19,7 +19,6 @@ import {
 } from '../runtime';
 import { useGadgetInbox } from './hooks/useGadgetInbox';
 import { useWindowDragResize } from './hooks/useWindowDragResize';
-import { InspectBrainDrawer } from './InspectBrainDrawer';
 import { ShareBanner, type ShareBannerInfo } from './window/ShareBanner';
 import { WindowInboxDrawer } from './window/WindowInboxDrawer';
 import { WindowTitleBar } from './window/WindowTitleBar';
@@ -38,8 +37,7 @@ export interface GadgetWindowProps {
   onUpdateWindow: (id: string, patch: Partial<WindowLayoutState>) => void;
   onChangePinnedBusSource?: (gadgetId: string, sourceGadgetId: string | null) => void;
   onRefineGadget: (record: DesktopGadgetRecord, prompt: string) => Promise<void>;
-  onActivateVersion?: (record: DesktopGadgetRecord, version: number) => Promise<void>;
-  onForkGadget?: (record: DesktopGadgetRecord) => Promise<void>;
+  onOpenBrainStudio?: (record: DesktopGadgetRecord) => void;
   onShareGadget: (
     record: DesktopGadgetRecord
   ) => Promise<{ shareSlug: string; sharePath: string }>;
@@ -66,8 +64,7 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
   onUpdateWindow,
   onChangePinnedBusSource,
   onRefineGadget,
-  onActivateVersion,
-  onForkGadget,
+  onOpenBrainStudio,
   onShareGadget,
   onOpenPublishShareModal,
   onTelemetryActivity,
@@ -79,7 +76,6 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
 }) => {
   const isLight = theme === 'light';
   const sandboxRef = useRef<GadgetSandboxHandle | null>(null);
-  const [brainOpen, setBrainOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
@@ -191,8 +187,8 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
         theme={theme}
         dict={dict}
         activity={activity}
-        brainOpen={brainOpen}
-        onToggleBrain={() => setBrainOpen((prev) => !prev)}
+        brainOpen={false}
+        onToggleBrain={() => onOpenBrainStudio?.(record)}
         inboxOpen={inboxOpen}
         inboxUnreadCount={inbox.pendingCount}
         inboxAdaptingCount={inbox.adaptingCount}
@@ -238,21 +234,6 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
           onChangeAutoForwardTarget={inbox.setAutoForwardTargetId}
           onSendLatestOutput={inbox.sendLatestOutput}
           onSendOutbox={inbox.sendOutboxMessage}
-        />
-      )}
-
-      {brainOpen && (
-        <InspectBrainDrawer
-          gadget={spec}
-          record={record}
-          cfg={cfg}
-          dict={dict}
-          theme={theme}
-          onClose={() => setBrainOpen(false)}
-          onRefine={handleRefine}
-          isRefining={isRefining}
-          onActivateVersion={onActivateVersion ? (ver) => onActivateVersion(record, ver) : undefined}
-          onForkGadget={onForkGadget ? () => onForkGadget(record) : undefined}
         />
       )}
 

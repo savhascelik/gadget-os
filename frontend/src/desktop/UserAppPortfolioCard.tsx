@@ -7,6 +7,7 @@ import {
   Link2,
   Lock,
   Share2,
+  Sliders,
   Sparkles,
   Store,
   User,
@@ -24,6 +25,7 @@ export interface UserAppPortfolioCardProps {
   isStarter: boolean;
   theme: OsThemeMode;
   onOpenStudio: () => void;
+  onOpenBrainIde?: () => void;
   onManageShare: () => void;
   onOpenStoreProduct: (storeSlug: string) => void;
   onOpenPwa: () => void;
@@ -36,6 +38,7 @@ export const UserAppPortfolioCard: React.FC<UserAppPortfolioCardProps> = ({
   isStarter,
   theme,
   onOpenStudio,
+  onOpenBrainIde,
   onManageShare,
   onOpenStoreProduct,
   onOpenPwa,
@@ -158,6 +161,21 @@ export const UserAppPortfolioCard: React.FC<UserAppPortfolioCardProps> = ({
           <Layers size={12} strokeWidth={1.5} />
           <span>Studio</span>
         </button>
+
+        {onOpenBrainIde && (
+          <button
+            type="button"
+            onClick={onOpenBrainIde}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              isLight
+                ? 'border-slate-900/12 bg-slate-50 text-[#0F172A] hover:bg-slate-100'
+                : 'border-white/10 bg-[#171A22] text-zinc-200 hover:bg-white/[0.09]'
+            }`}
+          >
+            <Sliders size={12} strokeWidth={1.5} />
+            <span>Brain IDE</span>
+          </button>
+        )}
 
         <button
           type="button"

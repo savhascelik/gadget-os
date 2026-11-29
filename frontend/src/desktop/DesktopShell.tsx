@@ -166,6 +166,10 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         onAcceptForkedGadget={ws.acceptForkedGadget}
         onReplaceGadgetRecord={ws.replaceGadgetRecord}
         onOpenGadgetInStudio={ws.openOrToggleGadget}
+        onRefineGadget={ws.handleRefineGadget}
+        onActivateGadgetVersion={ws.handleActivateGadgetVersion}
+        onForkOwnedGadget={ws.handleForkOwnedGadget}
+        onTelemetryActivity={ws.handleTelemetryActivity}
       />
     );
   }
@@ -237,8 +241,13 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
             onUpdateWindow={ws.updateGadgetWindow}
             onChangePinnedBusSource={ws.setPinnedBusSource}
             onRefineGadget={ws.handleRefineGadget}
-            onActivateVersion={ws.handleActivateGadgetVersion}
-            onForkGadget={ws.handleForkOwnedGadget}
+            onOpenBrainStudio={(rec) =>
+              navigateRoute(`/studio/${encodeURIComponent(rec.slug)}?tab=brain`, {
+                kind: 'gadget_studio',
+                slugOrId: rec.slug,
+                initialTab: 'brain',
+              })
+            }
             onShareGadget={ws.handleShareGadget}
             onOpenPublishShareModal={(rec) => navigateRoute(`/publish/${encodeURIComponent(rec.id)}`, { kind: 'publish', gadgetId: rec.id })}
             onTelemetryActivity={ws.handleTelemetryActivity}

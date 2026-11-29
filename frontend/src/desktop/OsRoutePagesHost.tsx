@@ -4,14 +4,15 @@ import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
 import {
   AuthPage,
+  GadgetStudioIdePage,
   PublishGadgetPage,
   StoreExplorePage,
   StoreProductPage,
 } from '../pages';
 import { StandalonePwaView } from '../pwa';
-import type { GadgetSandboxHostProps, OsMeshBus, ToolRegistry } from '../runtime';
+import type { GadgetSandboxHostProps, OsMeshBus, SandboxActivityState, ToolRegistry } from '../runtime';
 import type { NanoStatusKind } from './MenuBar';
-import { resolveInternalUrl, type AuthRouteTab, type ResolvedOsRoute } from './osRouting';
+import { resolveInternalUrl, type AuthRouteTab, type GadgetStudioTab, type ResolvedOsRoute } from './osRouting';
 import { PopoutWindowView } from './PopoutWindowView';
 import { SharedGadgetView } from './SharedGadgetView';
 
@@ -34,6 +35,10 @@ export interface OsRoutePagesHostProps {
   onAcceptForkedGadget: (gadget: DesktopGadgetRecord) => void;
   onReplaceGadgetRecord: (previousId: string, updated: DesktopGadgetRecord) => void;
   onOpenGadgetInStudio?: (gadgetId: string) => void;
+  onRefineGadget: (record: DesktopGadgetRecord, prompt: string) => Promise<void>;
+  onActivateGadgetVersion: (record: DesktopGadgetRecord, version: number) => Promise<void>;
+  onForkOwnedGadget: (record: DesktopGadgetRecord) => Promise<unknown>;
+  onTelemetryActivity?: (gadgetId: string, activity: SandboxActivityState) => void;
 }
 
 export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
@@ -55,8 +60,17 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
   onAcceptForkedGadget,
   onReplaceGadgetRecord,
   onOpenGadgetInStudio,
+  onRefineGadget,
+  onActivateGadgetVersion,
+  onForkOwnedGadget,
+  onTelemetryActivity,
 }) => {
   const goStudio = () => navigateRoute('/studio', { kind: 'desktop' });
+  const goGadgetStudio = (slugOrId: string, initialTab: GadgetStudioTab = 'preview') =>
+    navigateRoute(
+      `/studio/${encodeURIComponent(slugOrId)}${initialTab === 'preview' ? '' : `?tab=${initialTab}`}`,
+      { kind: 'gadget_studio', slugOrId, initialTab }
+    );
   const goStudioWithPrompt = (draftPrompt?: string) =>
     navigateRoute(
       '/studio',
@@ -79,6 +93,34 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
     onAcceptForkedGadget(installed);
     navigateRoute('/studio', { kind: 'desktop' });
   };
+
+  if (route.kind === 'gadget_studio') {
+    return (
+      <GadgetStudioIdePage
+        slugOrId={route.slugOrId}
+        initialTab={route.initialTab}
+        gadgets={gadgets}
+        session={session}
+        cfg={cfg}
+        dict={dict}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        meshBus={meshBus}
+        toolRegistry={toolRegistry}
+        nanoExecutor={nanoExecutor}
+        masterExecutor={masterExecutor}
+        onBackToDesktop={goStudio}
+        onOpenShare={(gadgetId) =>
+          navigateRoute(`/publish/${encodeURIComponent(gadgetId)}`, { kind: 'publish', gadgetId })
+        }
+        onOpenPwa={goPwa}
+        onRefineGadget={onRefineGadget}
+        onActivateVersion={onActivateGadgetVersion}
+        onForkGadget={onForkOwnedGadget}
+        onTelemetryActivity={onTelemetryActivity}
+      />
+    );
+  }
 
   if (route.kind === 'pwa') {
     return (
@@ -107,6 +149,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
         dict={dict}
         onBackToDesktop={goStudio}
         onForkedToDesktop={handleInstalledToStudio}
+        onOpenBrainStudio={(slug) => goGadgetStudio(slug, 'brain')}
       />
     );
   }
@@ -120,6 +163,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
         cfg={cfg}
         dict={dict}
         onReturnToDesktop={goStudio}
+        onOpenBrainStudio={(slug) => goGadgetStudio(slug, 'brain')}
       />
     );
   }
@@ -192,6 +236,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
           navigateRoute('/studio', { kind: 'desktop' });
           onOpenGadgetInStudio?.(gadgetId);
         }}
+        onOpenBrainIde={(slug) => goGadgetStudio(slug, 'preview')}
         onManageShare={(gadgetId) =>
           navigateRoute(`/publish/${encodeURIComponent(gadgetId)}`, { kind: 'publish', gadgetId })
         }

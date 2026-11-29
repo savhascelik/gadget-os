@@ -12,7 +12,6 @@ import {
   type SandboxActivityState,
 } from '../runtime';
 import { GadgetIcon } from './GadgetIcon';
-import { InspectBrainDrawer } from './InspectBrainDrawer';
 
 export interface PopoutWindowViewProps {
   slugOrId: string;
@@ -21,25 +20,23 @@ export interface PopoutWindowViewProps {
   cfg: FrontendEnv;
   dict: UiDictionary;
   onReturnToDesktop: () => void;
+  onOpenBrainStudio?: (slug: string) => void;
 }
 
 export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
   slugOrId,
   theme,
   onToggleTheme,
-  cfg,
   dict,
   onReturnToDesktop,
+  onOpenBrainStudio,
 }) => {
   const isLight = theme === 'light';
-  const [brainOpen, setBrainOpen] = useState(false);
   const [activity, setActivity] = useState<SandboxActivityState>({ state: 'idle' });
 
   const resolvedSpec = useMemo(() => {
     const cached = readOfflineGadgets() ?? [];
-    const matchCached = cached.find(
-      (g) => g.slug === slugOrId || g.id === slugOrId
-    );
+    const matchCached = cached.find((g) => g.slug === slugOrId || g.id === slugOrId);
     if (matchCached) return matchCached.spec;
     return findDefaultGadgetBySlugOrId(slugOrId) ?? null;
   }, [slugOrId]);
@@ -81,9 +78,7 @@ export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
     >
       <header
         className={`flex h-9 shrink-0 items-center justify-between border-b px-3 ${
-          isLight
-            ? 'border-slate-900/[0.09] bg-slate-50'
-            : 'border-white/[0.08] bg-[#151821]'
+          isLight ? 'border-slate-900/[0.09] bg-slate-50' : 'border-white/[0.08] bg-[#151821]'
         }`}
       >
         <div className="flex items-center gap-2">
@@ -115,18 +110,20 @@ export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
                 ? dict.windowChrome.localBadge
                 : dict.windowChrome.cloudFallbackBadge}
           </span>
-          <button
-            type="button"
-            onClick={() => setBrainOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
-              isLight
-                ? 'border-slate-900/12 bg-white text-[#0F172A] hover:bg-slate-100'
-                : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10'
-            }`}
-          >
-            <Sliders size={11} strokeWidth={1.5} />
-            <span>{dict.windowChrome.inspectBrain}</span>
-          </button>
+          {onOpenBrainStudio && (
+            <button
+              type="button"
+              onClick={() => onOpenBrainStudio(resolvedSpec.slug)}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                isLight
+                  ? 'border-slate-900/12 bg-white text-[#0F172A] hover:bg-slate-100'
+                  : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10'
+              }`}
+            >
+              <Sliders size={11} strokeWidth={1.5} />
+              <span>{dict.windowChrome.inspectBrain}</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="theme-toggle-btn"
@@ -139,11 +136,7 @@ export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
                 : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-zinc-100'
             }`}
           >
-            {isLight ? (
-              <Moon size={11.5} strokeWidth={1.5} />
-            ) : (
-              <Sun size={11.5} strokeWidth={1.5} />
-            )}
+            {isLight ? <Moon size={11.5} strokeWidth={1.5} /> : <Sun size={11.5} strokeWidth={1.5} />}
           </button>
           <button
             type="button"
@@ -159,16 +152,6 @@ export const PopoutWindowView: React.FC<PopoutWindowViewProps> = ({
           </button>
         </div>
       </header>
-
-      {brainOpen && (
-        <InspectBrainDrawer
-          gadget={resolvedSpec}
-          cfg={cfg}
-          dict={dict}
-          theme={theme}
-          onClose={() => setBrainOpen(false)}
-        />
-      )}
 
       <div className="min-h-0 flex-1">
         <GadgetSandboxHost

@@ -31,6 +31,7 @@ export interface AuthPageProps {
   onNavigateStore: () => void;
   onNavigateStudio: () => void;
   onOpenInStudio?: (gadgetId: string) => void;
+  onOpenBrainIde?: (slug: string) => void;
   onManageShare?: (gadgetId: string) => void;
   onOpenStoreProduct?: (storeSlug: string) => void;
   onOpenPwa?: (slug: string) => void;
@@ -53,6 +54,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   onNavigateStore,
   onNavigateStudio,
   onOpenInStudio,
+  onOpenBrainIde,
   onManageShare,
   onOpenStoreProduct,
   onOpenPwa,
@@ -128,6 +130,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           onNavigateStore={onNavigateStore}
           onContinueReturnTo={() => onAuthComplete(returnTo)}
           onOpenInStudio={(id) => (onOpenInStudio ? onOpenInStudio(id) : onNavigateStudio())}
+          onOpenBrainIde={(slug) => onOpenBrainIde?.(slug)}
           onManageShare={(id) => onManageShare?.(id)}
           onOpenStoreProduct={(slug) => onOpenStoreProduct?.(slug)}
           onOpenPwa={(slug) => onOpenPwa?.(slug)}

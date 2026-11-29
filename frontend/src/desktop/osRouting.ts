@@ -2,9 +2,11 @@ import { parseStandalonePwaRoute } from '../pwa';
 import { parseSharedGadgetRoute, parseWindowPopoutRoute } from '../runtime';
 
 export type AuthRouteTab = 'signin' | 'signup';
+export type GadgetStudioTab = 'preview' | 'brain' | 'code';
 
 export type ResolvedOsRoute =
   | { kind: 'desktop'; initialDraftPrompt?: string }
+  | { kind: 'gadget_studio'; slugOrId: string; initialTab?: GadgetStudioTab }
   | { kind: 'store'; slug?: string }
   | { kind: 'auth'; tab?: AuthRouteTab; returnTo?: string; contextMessage?: string }
   | { kind: 'publish'; gadgetId: string }
@@ -27,6 +29,18 @@ export function resolveLocationRoute(loc: { pathname: string; search: string }):
   if (cleanPath === '/studio') {
     const qPrompt = params.get('prompt')?.trim();
     return qPrompt ? { kind: 'desktop', initialDraftPrompt: qPrompt } : { kind: 'desktop' };
+  }
+
+  const studioAppMatch = /^\/(?:studio|brain)\/([^/?#]+)$/i.exec(cleanPath);
+  if (studioAppMatch?.[1]) {
+    const rawTab = params.get('tab')?.toLowerCase();
+    const initialTab: GadgetStudioTab =
+      rawTab === 'brain' || cleanPath.toLowerCase().startsWith('/brain/')
+        ? 'brain'
+        : rawTab === 'code'
+          ? 'code'
+          : 'preview';
+    return { kind: 'gadget_studio', slugOrId: decodeURIComponent(studioAppMatch[1]), initialTab };
   }
 
   if (cleanPath === '/store') {

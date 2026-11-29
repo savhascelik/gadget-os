@@ -230,80 +230,80 @@ describe('Hybrid AI Desktop OS — T-05, T-06 & T-07 Integration Suite', () => {
 
     const versionFetchSpy = vi.spyOn(backendClient, 'fetchGadgetVersions');
 
-    // Toggle Inspect Brain drawer
+    // Clicking Inspect Brain navigates directly to full-page /studio/receipt-splitter?tab=brain IDE (NO modal!)
     fireEvent.click(within(receiptWin).getByRole('button', { name: /Inspect Brain/i }));
 
-    const drawer = await screen.findByTestId('brain-drawer-receipt-splitter');
-    expect(within(drawer).getByText('Deterministic JS Built Once')).toBeInTheDocument();
-    expect(within(drawer).getByText('Taught to 3B Local Nano')).toBeInTheDocument();
-    expect(within(drawer).getByText(/Reserved for Cloud Master/i)).toBeInTheDocument();
-    expect(within(drawer).getByText('extract_receipt')).toBeInTheDocument();
+    const studioIde = await screen.findByTestId('brain-drawer-receipt-splitter');
+    expect(window.location.pathname).toBe('/studio/receipt-splitter');
+    expect(within(studioIde).getByText('Deterministic JS Built Once')).toBeInTheDocument();
+    expect(within(studioIde).getByText('Taught to 3B Local Nano')).toBeInTheDocument();
+    expect(within(studioIde).getByText(/Reserved for Cloud Master/i)).toBeInTheDocument();
+    expect(within(studioIde).getByText('extract_receipt')).toBeInTheDocument();
     expect(versionFetchSpy).toHaveBeenCalledTimes(1);
 
-    // T-59 Regression: 50 rapid pointerDown + window drag movements while Inspect Brain is open -> ZERO extra version fetches!
-    const titleBar = within(receiptWin).getByText('Receipt & Split Calculator').closest('header')!;
-    fireEvent.pointerDown(titleBar, { clientX: 120, clientY: 80 });
-    for (let step = 1; step <= 50; step += 1) {
-      fireEvent.pointerMove(window, { clientX: 120 + step * 3, clientY: 80 + step * 2 });
-    }
-    fireEvent.pointerUp(window);
-    for (let clickIdx = 0; clickIdx < 10; clickIdx += 1) {
-      fireEvent.pointerDown(receiptWin);
-    }
+    // Switch between Live Preview, Source & Linter, and Hybrid Brain tabs + verify collapsible Right Chat <-> Floating Bottom Dock!
+    fireEvent.click(within(studioIde).getByTestId('studio-tab-code'));
+    expect(within(studioIde).getByTestId('studio-code-panel')).toBeInTheDocument();
+    fireEvent.click(within(studioIde).getByTestId('studio-tab-preview'));
+    fireEvent.click(within(studioIde).getByTestId('studio-toggle-chat-dock-btn'));
+    expect(within(studioIde).getByTestId('studio-floating-chat-dock')).toBeInTheDocument();
+    fireEvent.click(within(studioIde).getByTestId('studio-expand-chat-sidebar-btn'));
+    expect(within(studioIde).queryByTestId('studio-floating-chat-dock')).not.toBeInTheDocument();
     expect(versionFetchSpy).toHaveBeenCalledTimes(1);
 
-    // Submit refinement request -> increments v1 -> v2 (triggers exactly 1 new version fetch for v2)
-    const refineInput = within(drawer).getByLabelText('Refine Gadget with Cloud Master');
+    // Submit refinement request in Right Single-Column Chat -> increments v1 -> v2 live while preview stays mounted!
+    const refineInput = within(studioIde).getByLabelText('Refine Gadget with Cloud Master');
     fireEvent.change(refineInput, {
       target: { value: 'Add multi-currency EUR and JPY support' },
     });
-    fireEvent.click(within(drawer).getByRole('button', { name: /Recompile Gadget/i }));
+    fireEvent.click(within(studioIde).getByRole('button', { name: /Recompile Gadget/i }));
 
     await waitFor(() => {
-      expect(within(receiptWin).getAllByText('v2').length).toBeGreaterThanOrEqual(1);
+      expect(within(studioIde).getByTestId('brain-version-pill-v2')).toBeInTheDocument();
       expect(versionFetchSpy).toHaveBeenCalledTimes(2);
     });
     versionFetchSpy.mockRestore();
 
     // T-08 & T-74: Verify VersionTimelineBar + ArchitectChatPanel render [v1]/[v2] and persisted chat bubble!
-    const v1Pill = await within(drawer).findByTestId('brain-version-pill-v1');
-    const v2Pill = await within(drawer).findByTestId('brain-version-pill-v2');
+    const v1Pill = await within(studioIde).findByTestId('brain-version-pill-v1');
+    const v2Pill = await within(studioIde).findByTestId('brain-version-pill-v2');
     expect(v2Pill).toHaveAttribute('aria-pressed', 'true');
-    expect(within(drawer).getByTestId('brain-chat-user-v2')).toHaveTextContent(
+    expect(within(studioIde).getByTestId('brain-chat-user-v2')).toHaveTextContent(
       'Add multi-currency EUR and JPY support'
     );
-    expect(within(drawer).getByTestId('brain-chat-version-card-v2')).toBeInTheDocument();
+    expect(within(studioIde).getByTestId('brain-chat-version-card-v2')).toBeInTheDocument();
 
     fireEvent.click(v1Pill);
     await waitFor(() => {
-      expect(within(drawer).getByTestId('brain-version-pill-v1')).toHaveAttribute(
+      expect(within(studioIde).getByTestId('brain-version-pill-v1')).toHaveAttribute(
         'aria-pressed',
         'true'
       );
-      const rolledBackIframe = within(receiptWin).getByTitle(
+      const rolledBackIframe = within(studioIde).getByTitle(
         'Receipt & Split Calculator'
       ) as HTMLIFrameElement;
       expect(rolledBackIframe.getAttribute('srcdoc')).not.toContain('Updated v2 Receipt Calculator');
     });
 
     // Jump back forward to v2 cleanly without losing history
-    fireEvent.click(within(drawer).getByTestId('brain-version-pill-v2'));
+    fireEvent.click(within(studioIde).getByTestId('brain-version-pill-v2'));
     await waitFor(() => {
-      expect(within(drawer).getByTestId('brain-version-pill-v2')).toHaveAttribute(
+      expect(within(studioIde).getByTestId('brain-version-pill-v2')).toHaveAttribute(
         'aria-pressed',
         'true'
       );
-      const restoredV2Iframe = within(receiptWin).getByTitle(
+      const restoredV2Iframe = within(studioIde).getByTitle(
         'Receipt & Split Calculator'
       ) as HTMLIFrameElement;
       expect(restoredV2Iframe.getAttribute('srcdoc')).toContain('Updated v2 Receipt Calculator');
     });
 
-    // T-08: Click "Fork as Copy" -> creates an independent new Gadget window on the Desktop
-    fireEvent.click(within(drawer).getByTestId('brain-fork-copy-btn'));
+    // T-08: Click "Fork as Copy" -> creates an independent new Gadget window and returns to Multi-Window Desktop (/studio)!
+    fireEvent.click(within(studioIde).getByTestId('brain-fork-copy-btn'));
     const forkedDialog = await screen.findByRole('dialog', {
       name: 'Receipt & Split Calculator (Fork)',
     });
+    expect(window.location.pathname).toBe('/studio');
     expect(forkedDialog).toBeVisible();
 
     meshBus.close();
