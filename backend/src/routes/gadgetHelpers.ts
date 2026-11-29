@@ -14,6 +14,7 @@ export const VALID_STORE_CATEGORIES: StoreCategory[] = [
   'productivity',
   'legal_docs',
   'devtools',
+  'games',
 ];
 
 export interface RawGadgetRow {

@@ -11,7 +11,8 @@ export type StoreCategory =
   | 'finance_freelance'
   | 'productivity'
   | 'legal_docs'
-  | 'devtools';
+  | 'devtools'
+  | 'games';
 
 export interface UserSettings {
   theme?: 'dark' | 'light';

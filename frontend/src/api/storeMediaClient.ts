@@ -35,6 +35,7 @@ export {
 };
 
 function inferDefaultCategory(slug: string): StoreCategory {
+  if (/(?:game|arena|duel|tic-tac|chess|puzzle|quiz|rpg)/.test(slug)) return 'games';
   if (slug.includes('receipt')) return 'finance_freelance';
   if (slug.includes('nda') || slug.includes('contract')) return 'legal_docs';
   if (slug.includes('ocr') || slug.includes('vision')) return 'vision_ocr';
@@ -130,7 +131,7 @@ export async function fetchStoreListings(
     if (params.featured) items = items.slice(0, 4);
     return {
       listings: items,
-      categories: ['vision_ocr', 'finance_freelance', 'productivity', 'legal_docs', 'devtools'],
+      categories: ['vision_ocr', 'finance_freelance', 'productivity', 'legal_docs', 'devtools', 'games'],
     };
   }
 }

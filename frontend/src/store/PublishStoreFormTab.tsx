@@ -10,7 +10,7 @@ import {
 } from '../api/backendClient';
 import type { FrontendEnv } from '../config/env';
 import { GadgetIcon } from '../desktop/GadgetIcon';
-import { PUBLISHABLE_STORE_CATEGORIES } from './storeCategories';
+import { inferGadgetStoreCategory, PUBLISHABLE_STORE_CATEGORIES } from './storeCategories';
 import { rasterizeSvgToPngDataUrl, rasterizeUploadedImageFile } from './svgToPngRasterizer';
 
 export interface PublishStoreFormTabProps {
@@ -32,7 +32,13 @@ export const PublishStoreFormTab: React.FC<PublishStoreFormTabProps> = ({
   onRequireAuthForPublish,
   onOpenInStore,
 }) => {
-  const [category, setCategory] = useState<StoreCategory>(record.category ?? 'productivity');
+  const [category, setCategory] = useState<StoreCategory>(() =>
+    record.visibility === 'public_store' && record.category
+      ? record.category
+      : record.category && record.category !== 'productivity'
+        ? record.category
+        : inferGadgetStoreCategory(`${record.slug} ${record.title}`)
+  );
   const [description, setDescription] = useState(record.storeDescription || record.subtitle || '');
   const [iconMediaId, setIconMediaId] = useState<string | null>(record.iconMediaId ?? null);
   const [iconPreviewSrc, setIconPreviewSrc] = useState<string | null>(record.iconUrl ?? null);

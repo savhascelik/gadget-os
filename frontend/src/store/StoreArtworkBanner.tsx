@@ -89,6 +89,23 @@ function renderCategoryComposition(category: StoreCategory, accent: string, deep
           <rect x="108" y="188" width="164" height="12" rx="6" fill={accent} fillOpacity="0.45" />
         </g>
       );
+    case 'games':
+      return (
+        <g>
+          <rect x="52" y="46" width="178" height="178" rx="14" fill="#131924" stroke="#263144" />
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => {
+            const cx = 68 + (cell % 3) * 50;
+            const cy = 62 + Math.floor(cell / 3) * 50;
+            return <rect key={cell} x={cx} y={cy} width="44" height="44" rx="8" fill={cell === 4 ? accent : '#1B2332'} fillOpacity={cell === 4 ? 0.85 : 1} />;
+          })}
+          <rect x="252" y="46" width="184" height="82" rx="12" fill="#131924" stroke={accent} strokeOpacity="0.55" />
+          <rect x="270" y="68" width="96" height="9" rx="4.5" fill={accent} fillOpacity="0.9" />
+          <rect x="270" y="88" width="142" height="7" rx="3.5" fill="#E2E8F0" fillOpacity="0.7" />
+          <rect x="252" y="142" width="184" height="82" rx="12" fill="#131924" stroke="#263144" />
+          <rect x="270" y="164" width="88" height="9" rx="4.5" fill={deepTone} fillOpacity="0.9" />
+          <rect x="270" y="184" width="132" height="7" rx="3.5" fill="#94A3B8" fillOpacity="0.6" />
+        </g>
+      );
     default:
       return (
         <g>

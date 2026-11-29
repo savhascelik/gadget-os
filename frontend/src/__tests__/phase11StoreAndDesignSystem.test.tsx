@@ -175,6 +175,7 @@ describe('Phase 11 — Google Play Editorial Store Redesign & Shadcn/Geist Gadge
 
     const tablist = within(explorePage).getByRole('tablist', { name: 'Store Categories' });
     expect(within(tablist).getByTestId('store-category-all')).toHaveAttribute('aria-selected', 'true');
+    expect(within(tablist).getByTestId('store-category-games')).toHaveTextContent('Games');
     expect(explorePage.textContent).not.toContain('Why Hybrid Store?');
 
     const hero = await within(explorePage).findByTestId('store-hero-showcase');
