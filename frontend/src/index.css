@@ -80,3 +80,13 @@ html[data-theme="light"] .os-desktop-canvas {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
+
+@media (max-width: 767px) {
+  .os-gadget-window {
+    left: 8px !important;
+    right: 8px !important;
+    top: 44px !important;
+    width: calc(100vw - 16px) !important;
+    height: calc(100dvh - 160px) !important;
+  }
+}

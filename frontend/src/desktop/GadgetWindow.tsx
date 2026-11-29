@@ -182,7 +182,7 @@ export const GadgetWindow: React.FC<GadgetWindowProps> = ({
       data-theme={theme}
       onPointerDown={() => onFocus(record.id)}
       style={windowStyle}
-      className={`fixed flex-col overflow-hidden rounded-xl border backdrop-blur-2xl transition-shadow ${windowFrameClasses}`}
+      className={`os-gadget-window fixed flex-col overflow-hidden rounded-xl border backdrop-blur-2xl transition-shadow ${windowFrameClasses}`}
     >
       <WindowTitleBar
         record={record}

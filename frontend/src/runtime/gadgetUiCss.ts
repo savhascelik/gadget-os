@@ -208,5 +208,10 @@ body { padding: 16px; }
 }
 .os-table td { padding: 8px 10px; border-bottom: 1px solid var(--os-table-divider); color: var(--os-text); }
 .os-table tr:last-child td { border-bottom: none; }
+@media (max-width: 600px) {
+  body { padding: 10px; }
+  .os-grid { grid-template-columns: 1fr; }
+  .os-table { display: block; overflow-x: auto; }
+}
 ${GADGET_UI_COMPONENTS_CSS}
 `.trim();

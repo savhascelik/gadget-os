@@ -96,7 +96,8 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
             type="button"
             data-testid="pwa-hybrid-status-pill"
             onClick={localNanoReady ? undefined : dispatchOpenNanoFlagsGuide}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] ${
+            title={hybridBadgeLabel}
+            className={`inline-flex max-w-[148px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] sm:max-w-none ${
               localNanoReady
                 ? isLight
                   ? 'border-emerald-600/30 bg-emerald-600/10 text-[#059669]'
@@ -106,8 +107,8 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
                   : 'cursor-pointer border-amber-500/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
             }`}
           >
-            <Cpu size={11} strokeWidth={1.5} />
-            <span>{hybridBadgeLabel}</span>
+            <Cpu size={11} strokeWidth={1.5} className="shrink-0" />
+            <span className="truncate">{hybridBadgeLabel}</span>
           </button>
 
           {onToggleInbox && (
@@ -160,7 +161,7 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
               }`}
             >
               <Download size={12} strokeWidth={1.5} />
-              <span>Install App</span>
+              <span className="hidden sm:inline">Install App</span>
             </button>
           )}
 
@@ -256,7 +257,7 @@ export const StandalonePwaHeader: React.FC<StandalonePwaHeaderProps> = ({
               }`}
             >
               <Layers size={11} strokeWidth={1.5} />
-              <span>Studio</span>
+              <span className="hidden sm:inline">Studio</span>
             </button>
           )}
         </div>

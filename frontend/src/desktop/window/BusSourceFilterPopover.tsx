@@ -34,20 +34,29 @@ export const BusSourceFilterPopover: React.FC<BusSourceFilterPopoverProps> = ({
         type="button"
         data-testid={`bus-source-filter-${currentGadget.slug}`}
         aria-expanded={open}
-        title="Filter incoming os.bus events by sender Gadget"
+        title={
+          pinnedRecord
+            ? `Pinned os.bus sender: ${pinnedRecord.title}`
+            : 'Filter incoming os.bus events by sender Gadget (All Sources)'
+        }
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${
+        className={`inline-flex h-6 items-center justify-center gap-1 rounded-[5px] px-1.5 text-[11px] transition ${
           pinnedRecord
             ? isLight
-              ? 'border-emerald-600/40 bg-emerald-600/12 text-[#059669]'
-              : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+              ? 'bg-emerald-600/12 font-medium text-[#059669]'
+              : 'bg-emerald-500/18 font-medium text-emerald-200'
             : actionBtnClasses
         }`}
       >
-        <Radio size={11} strokeWidth={1.5} />
-        <span className="hidden max-w-[100px] truncate xl:inline">
-          {pinnedRecord ? `Pin: ${pinnedRecord.title}` : 'All Sources'}
-        </span>
+        <Radio size={12} strokeWidth={1.5} />
+        {pinnedRecord ? (
+          <span className="max-w-[72px] truncate text-[10.5px]">
+            <span className="sr-only">Pin: </span>
+            {pinnedRecord.title}
+          </span>
+        ) : (
+          <span className="sr-only">All Sources</span>
+        )}
       </button>
 
       {open && (

@@ -59,9 +59,9 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
   const isLight = theme === 'light';
   const { windowState } = record;
 
-  const actionBtnClasses = isLight
-    ? 'border-slate-900/12 bg-white text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]'
-    : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:bg-white/[0.08] hover:text-zinc-100';
+  const ghostSegmentBtn = isLight
+    ? 'text-[#475569] hover:bg-slate-900/[0.06] hover:text-[#0F172A]'
+    : 'text-zinc-300 hover:bg-white/[0.08] hover:text-zinc-100';
 
   const winCtrlBtnClasses = isLight
     ? 'text-[#475569] hover:bg-slate-200/70 hover:text-[#0F172A]'
@@ -74,13 +74,14 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
     <header
       data-testid={`window-titlebar-${record.slug}`}
       onPointerDown={onPointerDown}
-      className={`flex h-10 shrink-0 cursor-grab select-none items-center justify-between gap-2 border-b px-3 active:cursor-grabbing ${
+      className={`flex h-10 shrink-0 cursor-grab select-none items-center justify-between gap-2 border-b px-2.5 active:cursor-grabbing ${
         isLight
           ? 'border-slate-900/[0.09] bg-slate-50/95'
-          : 'border-white/[0.08] bg-[#151821]/90'
+          : 'border-white/[0.08] bg-[#151821]/92'
       }`}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      {/* Left: App Icon + Guaranteed Readable Title + Version */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
         <span
           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
             isLight
@@ -88,17 +89,17 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
               : 'border-white/[0.08] bg-[#1C202B] text-zinc-200'
           }`}
         >
-          <GadgetIcon name={record.iconName} size={14} strokeWidth={1.5} />
+          <GadgetIcon name={record.iconName} size={13.5} strokeWidth={1.5} />
         </span>
         <span
-          className={`truncate text-[13px] font-semibold tracking-[-0.015em] ${
+          className={`min-w-0 truncate text-[12.5px] font-semibold tracking-[-0.015em] ${
             isLight ? 'text-[#0F172A]' : 'text-zinc-100'
           }`}
         >
           {record.title}
         </span>
         <span
-          className={`hidden rounded border px-1.5 py-0.5 font-mono text-[10px] sm:inline ${
+          className={`hidden shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px] sm:inline ${
             isLight
               ? 'border-slate-900/10 bg-white text-[#475569]'
               : 'border-white/[0.08] bg-white/[0.03] text-zinc-400'
@@ -108,90 +109,100 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      {/* Right: Compact Telemetry Pill + Unified Segmented Action Capsule + Window Controls */}
+      <div className="flex shrink-0 items-center gap-1.5" data-no-drag="true">
         <WindowExecutionPill activity={activity} theme={theme} dict={dict} />
 
-        {onToggleInbox && (
-          <button
-            type="button"
-            data-testid={`window-inbox-btn-${record.slug}`}
-            aria-expanded={inboxOpen}
-            onClick={onToggleInbox}
-            title="Inter-App Inbox & Schema Adapter"
-            className={`inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
-              activeInboxHighlight
-                ? isLight
-                  ? 'border-emerald-600/45 bg-emerald-600/12 text-[#059669]'
-                  : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
-                : actionBtnClasses
-            }`}
-          >
-            <Inbox size={12} strokeWidth={1.5} />
-            <span>Inbox</span>
-            {hasUnread && (
-              <span
-                data-testid={`window-inbox-unread-${record.slug}`}
-                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold ${
-                  isLight ? 'bg-[#059669] text-white' : 'bg-emerald-400 text-[#091510]'
-                }`}
-              >
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
-                {inboxUnreadCount}
-              </span>
-            )}
-          </button>
-        )}
-
-        <BusSourceFilterPopover
-          currentGadget={record}
-          installedGadgets={installedGadgets}
-          pinnedSourceId={pinnedBusSourceGadgetId}
-          theme={theme}
-          actionBtnClasses={actionBtnClasses}
-          onSelectSource={onSelectBusSource}
-        />
-
-        <button
-          type="button"
-          aria-expanded={brainOpen}
-          onClick={onToggleBrain}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-medium transition ${
-            brainOpen
-              ? isLight
-                ? 'border-emerald-600/40 bg-emerald-600/12 text-[#059669]'
-                : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
-              : actionBtnClasses
+        <div
+          className={`inline-flex items-center gap-0.5 rounded-lg border p-0.5 ${
+            isLight
+              ? 'border-slate-900/[0.1] bg-white/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+              : 'border-white/[0.09] bg-[#0E1016]/85'
           }`}
         >
-          <Sliders size={12} strokeWidth={1.5} />
-          <span>{dict.windowChrome.inspectBrain}</span>
-        </button>
+          {onToggleInbox && (
+            <button
+              type="button"
+              data-testid={`window-inbox-btn-${record.slug}`}
+              aria-label="Inbox"
+              aria-expanded={inboxOpen}
+              onClick={onToggleInbox}
+              title="Inter-App Inbox & Schema Adapter"
+              className={`inline-flex h-6 items-center justify-center gap-1 rounded-[5px] px-1.5 text-[11px] font-medium transition ${
+                activeInboxHighlight
+                  ? isLight
+                    ? 'bg-emerald-600/14 text-[#059669]'
+                    : 'bg-emerald-500/18 text-emerald-200'
+                  : ghostSegmentBtn
+              }`}
+            >
+              <Inbox size={12.5} strokeWidth={1.5} />
+              <span className="sr-only">Inbox</span>
+              {hasUnread && (
+                <span
+                  data-testid={`window-inbox-unread-${record.slug}`}
+                  className={`inline-flex items-center gap-1 rounded-full px-1.5 font-mono text-[10px] font-semibold ${
+                    isLight ? 'bg-[#059669] text-white' : 'bg-emerald-400 text-[#091510]'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+                  {inboxUnreadCount}
+                </span>
+              )}
+            </button>
+          )}
 
-        <button
-          type="button"
-          data-testid={`window-pwa-btn-${record.slug}`}
-          title="Open in Standalone Tab or Install as App (PWA)"
-          aria-label="Open Standalone App (PWA)"
-          onClick={onOpenPwa}
-          className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${actionBtnClasses}`}
-        >
-          <ExternalLink size={12} strokeWidth={1.5} />
-          <span className="hidden lg:inline">Open App</span>
-        </button>
+          <BusSourceFilterPopover
+            currentGadget={record}
+            installedGadgets={installedGadgets}
+            pinnedSourceId={pinnedBusSourceGadgetId}
+            theme={theme}
+            actionBtnClasses={ghostSegmentBtn}
+            onSelectSource={onSelectBusSource}
+          />
 
-        <button
-          type="button"
-          title={dict.windowChrome.shareLink}
-          aria-label={dict.windowChrome.shareLink}
-          onClick={onShare}
-          className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${actionBtnClasses}`}
-        >
-          <Share2 size={12} strokeWidth={1.5} />
-          <span className="hidden lg:inline">Share</span>
-        </button>
+          <button
+            type="button"
+            aria-label={dict.windowChrome.inspectBrain}
+            aria-expanded={brainOpen}
+            title={dict.windowChrome.inspectBrain}
+            onClick={onToggleBrain}
+            className={`inline-flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition ${
+              brainOpen
+                ? isLight
+                  ? 'bg-emerald-600/14 text-[#059669]'
+                  : 'bg-emerald-500/18 text-emerald-200'
+                : ghostSegmentBtn
+            }`}
+          >
+            <Sliders size={12} strokeWidth={1.5} />
+            <span className="hidden sm:inline">Brain</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid={`window-pwa-btn-${record.slug}`}
+            title="Open Standalone App (PWA)"
+            aria-label="Open Standalone App (PWA)"
+            onClick={onOpenPwa}
+            className={`inline-flex h-6 w-6 items-center justify-center rounded-[5px] transition ${ghostSegmentBtn}`}
+          >
+            <ExternalLink size={12} strokeWidth={1.5} />
+          </button>
+
+          <button
+            type="button"
+            title={dict.windowChrome.shareLink}
+            aria-label={dict.windowChrome.shareLink}
+            onClick={onShare}
+            className={`inline-flex h-6 w-6 items-center justify-center rounded-[5px] transition ${ghostSegmentBtn}`}
+          >
+            <Share2 size={12} strokeWidth={1.5} />
+          </button>
+        </div>
 
         <div
-          className={`ml-1 flex items-center gap-1 border-l pl-2 ${
+          className={`flex items-center gap-0.5 border-l pl-1.5 ${
             isLight ? 'border-slate-900/10' : 'border-white/[0.08]'
           }`}
         >

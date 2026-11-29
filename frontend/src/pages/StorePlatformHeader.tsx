@@ -103,8 +103,8 @@ export const StorePlatformHeader: React.FC<StorePlatformHeaderProps> = ({
           : 'border-white/[0.08] bg-[#0B0D11]/90 text-zinc-100'
       }`}
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-3">
-        <div className="flex items-center gap-4">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+        <div className="flex items-center gap-2.5 sm:gap-4">
           <button
             type="button"
             data-testid="platform-brand-btn"
