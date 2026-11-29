@@ -350,14 +350,19 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
       within(liveStorePage).getByRole('heading', { level: 1, name: 'Receipt & Split Calculator' })
     ).toBeInTheDocument();
 
-    // Clicking @studio_creator opens the User Workspace & Applications modal with Ownership & Public status cards!
+    // Clicking @studio_creator navigates directly to full-page /auth Workspace & Applications view (NO login/signup tabs, NO modal!)
     fireEvent.click(within(liveStorePage).getByTestId('platform-auth-btn'));
-    const appsModal = await screen.findByTestId('user-workspace-modal');
-    expect(within(appsModal).getByText('@studio_creator')).toBeInTheDocument();
-    expect(within(appsModal).getByTestId('user-apps-count-mine')).toHaveTextContent('1');
-    expect(within(appsModal).getByTestId('user-apps-count-public')).toHaveTextContent('1');
+    const accountPage = await screen.findByTestId('auth-page');
+    expect(window.location.pathname).toBe('/auth');
+    expect(within(accountPage).queryByRole('tab', { name: /Sign In/i })).not.toBeInTheDocument();
+    expect(within(accountPage).queryByRole('tab', { name: /Create Account/i })).not.toBeInTheDocument();
 
-    const publishedCard = within(appsModal).getByTestId('user-app-card-receipt-splitter');
+    const workspaceView = within(accountPage).getByTestId('account-workspace-view');
+    expect(within(workspaceView).getByText('@studio_creator')).toBeInTheDocument();
+    expect(within(workspaceView).getByTestId('user-apps-count-mine')).toHaveTextContent('1');
+    expect(within(workspaceView).getByTestId('user-apps-count-public')).toHaveTextContent('1');
+
+    const publishedCard = within(workspaceView).getByTestId('user-app-card-receipt-splitter');
     expect(publishedCard).toHaveTextContent('My App');
     expect(publishedCard).toHaveTextContent('Public in Store');
 

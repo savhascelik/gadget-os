@@ -16,7 +16,6 @@ import { MenuBar } from './MenuBar';
 import { OsRoutePagesHost } from './OsRoutePagesHost';
 import { resolveLocationRoute, type ResolvedOsRoute } from './osRouting';
 import { SettingsModal } from './SettingsModal';
-import { UserAppsModal } from './UserAppsModal';
 
 export { resolveLocationRoute, type ResolvedOsRoute } from './osRouting';
 
@@ -73,7 +72,6 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
   }, []);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [userAppsOpen, setUserAppsOpen] = useState(false);
   const [vipBanner, setVipBanner] = useState<string | null>(null);
 
   const ws = useDesktopWorkspace({ effectiveCfg, meshBus, toolRegistry, onRequireSettings: () => setSettingsOpen(true) });
@@ -117,14 +115,10 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
   );
 
   const openStorePage = useCallback(() => navigateRoute('/store', { kind: 'store' }), [navigateRoute]);
-
-  const handleAuthOrAppsButton = useCallback(() => {
-    if (isAuthenticatedSession(ws.session)) {
-      setUserAppsOpen(true);
-      return;
-    }
-    navigateRoute('/auth', { kind: 'auth', tab: 'signin', returnTo: '/studio' });
-  }, [navigateRoute, ws.session]);
+  const openAuthOrAccountPage = useCallback(
+    () => navigateRoute('/auth', { kind: 'auth', tab: 'signin', returnTo: '/studio' }),
+    [navigateRoute]
+  );
 
   const redirectGuestToSignup = useCallback(() => {
     const msg = 'Create a free account (+50 Starter Bonus Credits) to compile new Gadgets with Cloud Master.';
@@ -151,31 +145,28 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
     [redirectGuestToSignup, ws]
   );
 
-  const userAppsModalNode = (
-    <UserAppsModal
-      open={userAppsOpen} onClose={() => setUserAppsOpen(false)} theme={theme} session={ws.session} gadgets={ws.gadgets}
-      onOpenInStudio={(gadgetId) => { navigateRoute('/studio', { kind: 'desktop' }); ws.openOrToggleGadget(gadgetId); }}
-      onManageShare={(id) => navigateRoute(`/publish/${encodeURIComponent(id)}`, { kind: 'publish', gadgetId: id })}
-      onOpenStoreProduct={(slug) => navigateRoute(`/store/${encodeURIComponent(slug)}`, { kind: 'store', slug })}
-      onOpenPwa={(slug) => navigateRoute(`/app/${encodeURIComponent(slug)}`, { kind: 'pwa', slug })}
-      onSwitchAccountPage={() => navigateRoute('/auth', { kind: 'auth', tab: 'signin', returnTo: '/studio' })}
-      onSessionChange={applySessionTransition}
-    />
-  );
-
   if (route.kind !== 'desktop') {
     return (
-      <>
-        <OsRoutePagesHost
-          route={route} cfg={effectiveCfg} dict={dict} theme={theme} onToggleTheme={handleToggleTheme}
-          nanoStatus={ws.nanoStatus} session={ws.session} gadgets={ws.gadgets} meshBus={meshBus} toolRegistry={toolRegistry}
-          nanoExecutor={nanoExecutor} masterExecutor={masterExecutor} navigateRoute={navigateRoute}
-          onSessionChange={applySessionTransition} onWalletSync={handleWalletSync}
-          onAcceptForkedGadget={ws.acceptForkedGadget} onReplaceGadgetRecord={ws.replaceGadgetRecord}
-          onOpenUserApps={() => setUserAppsOpen(true)}
-        />
-        {userAppsModalNode}
-      </>
+      <OsRoutePagesHost
+        route={route}
+        cfg={effectiveCfg}
+        dict={dict}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        nanoStatus={ws.nanoStatus}
+        session={ws.session}
+        gadgets={ws.gadgets}
+        meshBus={meshBus}
+        toolRegistry={toolRegistry}
+        nanoExecutor={nanoExecutor}
+        masterExecutor={masterExecutor}
+        navigateRoute={navigateRoute}
+        onSessionChange={applySessionTransition}
+        onWalletSync={handleWalletSync}
+        onAcceptForkedGadget={ws.acceptForkedGadget}
+        onReplaceGadgetRecord={ws.replaceGadgetRecord}
+        onOpenGadgetInStudio={ws.openOrToggleGadget}
+      />
     );
   }
 
@@ -198,7 +189,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         session={ws.session}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenStore={openStorePage}
-        onOpenAuth={handleAuthOrAppsButton}
+        onOpenAuth={openAuthOrAccountPage}
         onWalletSync={handleWalletSync}
       />
 
@@ -284,7 +275,6 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         onRedeemJudgeInvite={async (code) => applySessionTransition(await backendClient.redeemJudgeInvite(code))}
         onClaimAccount={async (params) => applySessionTransition(await backendClient.claimWorkspace(params))}
       />
-      {userAppsModalNode}
     </div>
   );
 };

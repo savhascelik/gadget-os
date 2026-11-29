@@ -1,5 +1,5 @@
 import React from 'react';
-import { isAuthenticatedSession, type CreditWallet, type DesktopGadgetRecord, type SessionState } from '../api/backendClient';
+import type { CreditWallet, DesktopGadgetRecord, SessionState } from '../api/backendClient';
 import type { FrontendEnv, OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
 import {
@@ -33,7 +33,7 @@ export interface OsRoutePagesHostProps {
   onWalletSync: (wallet: CreditWallet) => void;
   onAcceptForkedGadget: (gadget: DesktopGadgetRecord) => void;
   onReplaceGadgetRecord: (previousId: string, updated: DesktopGadgetRecord) => void;
-  onOpenUserApps?: () => void;
+  onOpenGadgetInStudio?: (gadgetId: string) => void;
 }
 
 export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
@@ -54,7 +54,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
   onWalletSync,
   onAcceptForkedGadget,
   onReplaceGadgetRecord,
-  onOpenUserApps,
+  onOpenGadgetInStudio,
 }) => {
   const goStudio = () => navigateRoute('/studio', { kind: 'desktop' });
   const goStudioWithPrompt = (draftPrompt?: string) =>
@@ -69,16 +69,11 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
     navigateRoute(`/store/${encodeURIComponent(slug)}`, { kind: 'store', slug });
   const goPwa = (slug: string) =>
     navigateRoute(`/app/${encodeURIComponent(slug)}`, { kind: 'pwa', slug });
-  const goAuth = (tab: AuthRouteTab = 'signin', returnTo = '/store') => {
-    if (tab === 'signin' && isAuthenticatedSession(session) && onOpenUserApps) {
-      onOpenUserApps();
-      return;
-    }
+  const goAuth = (tab: AuthRouteTab = 'signin', returnTo = '/store') =>
     navigateRoute(
       `/auth?tab=${tab}&returnTo=${encodeURIComponent(returnTo)}`,
       { kind: 'auth', tab, returnTo }
     );
-  };
 
   const handleInstalledToStudio = (installed: DesktopGadgetRecord) => {
     onAcceptForkedGadget(installed);
@@ -185,6 +180,7 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
         onToggleTheme={onToggleTheme}
         nanoStatus={nanoStatus}
         session={session}
+        gadgets={gadgets}
         initialTab={route.tab}
         returnTo={route.returnTo}
         contextMessage={route.contextMessage}
@@ -192,6 +188,15 @@ export const OsRoutePagesHost: React.FC<OsRoutePagesHostProps> = ({
         onWalletSync={onWalletSync}
         onNavigateStore={goStore}
         onNavigateStudio={goStudio}
+        onOpenInStudio={(gadgetId) => {
+          navigateRoute('/studio', { kind: 'desktop' });
+          onOpenGadgetInStudio?.(gadgetId);
+        }}
+        onManageShare={(gadgetId) =>
+          navigateRoute(`/publish/${encodeURIComponent(gadgetId)}`, { kind: 'publish', gadgetId })
+        }
+        onOpenStoreProduct={goStoreProduct}
+        onOpenPwa={goPwa}
         onAuthComplete={(returnTo) => {
           const dest = returnTo || '/studio';
           navigateRoute(dest, resolveInternalUrl(dest));

@@ -37,7 +37,7 @@ export function resolveLocationRoute(loc: { pathname: string; search: string }):
     return { kind: 'store', slug: decodeURIComponent(storeMatch[1]) };
   }
 
-  if (cleanPath === '/auth' || cleanPath === '/login' || cleanPath === '/register') {
+  if (cleanPath === '/auth' || cleanPath === '/account' || cleanPath === '/login' || cleanPath === '/register') {
     const tabParam = params.get('tab')?.toLowerCase();
     const tab: AuthRouteTab =
       cleanPath === '/register' || tabParam === 'signup' ? 'signup' : 'signin';
