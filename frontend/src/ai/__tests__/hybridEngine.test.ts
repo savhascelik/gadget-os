@@ -952,4 +952,71 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('guards against sidebar-less .os-app-shell 210px squishing and catches truncated <script> / JS SyntaxError in compileGadgetWithMaster', async () => {
+    const { GADGET_UI_COMPONENTS_CSS } = await import('../../runtime/gadgetUiComponentsCss');
+    expect(GADGET_UI_COMPONENTS_CSS).toContain('.os-app-shell:not(:has(> .os-sidebar))');
+
+    // Exact reproduction of quote-escape premature EOF truncation ("... ? 'Click ")
+    const truncatedHtml =
+      '<div class="os-app-shell"><div class="os-workbench">Board</div></div><script>(async () => { const msg = mode === \'aivsai\' ? \'Click ';
+    const checkBroken = aiModuleExports.validateGadgetHtmlIntegrity(truncatedHtml);
+    expect(checkBroken.valid).toBe(false);
+    expect(checkBroken.reason).toContain('Unclosed <script> block');
+
+    // Closed <script> tag with syntax error inside
+    const syntaxBrokenHtml =
+      '<div class="os-app-shell"><div class="os-workbench">Board</div></div><script>(async () => { const msg = \'Click </script>';
+    const checkSyntax = aiModuleExports.validateGadgetHtmlIntegrity(syntaxBrokenHtml);
+    expect(checkSyntax.valid).toBe(false);
+    expect(checkSyntax.reason).toContain('SyntaxError');
+
+    // Undeclared Nano task ID called in <script>
+    const undeclaredTaskHtml =
+      '<div>App</div><script>(async () => { await window.os.ai.nano(\'ghost_task\', { text: \'hi\' }); })();</script>';
+    const checkUndeclared = aiModuleExports.validateGadgetHtmlIntegrity(undeclaredTaskHtml, [sampleNanoTask]);
+    expect(checkUndeclared.valid).toBe(false);
+    expect(checkUndeclared.reason).toContain('ghost_task');
+
+    // Auto-repair pass: Attempt 1 returns truncated <script>, Attempt 2 returns valid closed <script>
+    let compileAttempts = 0;
+    const seenPrompts: string[] = [];
+    setModelProviderForTesting({
+      getModel() {
+        return {
+          generateContent: vi.fn().mockImplementation(async (req: unknown) => {
+            compileAttempts += 1;
+            seenPrompts.push(JSON.stringify(req));
+            const htmlOut =
+              compileAttempts === 1
+                ? truncatedHtml
+                : '<div class="os-app-shell no-sidebar"><div class="os-workbench">Board</div></div><script>(async () => { const ok = true; return ok; })();</script>';
+            return {
+              response: {
+                text: () =>
+                  JSON.stringify({
+                    title: 'Arena Studio',
+                    subtitle: 'Tactical local board',
+                    slug: 'arena-studio',
+                    iconName: 'Play',
+                    nanoTasks: [],
+                    architectSummary: {
+                      deterministicJs: 'State',
+                      taughtToNano: 'Moves',
+                      reservedForMaster: 'None',
+                    },
+                    htmlCode: htmlOut,
+                  }),
+              },
+            };
+          }),
+        } as unknown as GenerativeModel;
+      },
+    });
+
+    const repaired = await compileGadgetWithMaster('Build arena studio', { cfg: TEST_ENV });
+    expect(compileAttempts).toBe(2);
+    expect(seenPrompts[1]).toContain('COMPILER INTEGRITY CHECK FAILED');
+    expect(repaired.gadget.htmlCode).toContain('</script>');
+  });
 });

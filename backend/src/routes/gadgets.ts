@@ -13,6 +13,7 @@ import {
   slugify,
   upsertGadgetVersion,
 } from './gadgetHelpers.js';
+import { validateStoredGadgetHtml } from './gadgetIntegrity.js';
 import { attachGadgetShareAndStoreRoutes } from './gadgetShare.js';
 import { attachGadgetVersionAndForkRoutes } from './gadgetVersions.js';
 import { createSharedRoutes } from './shared.js';
@@ -69,6 +70,16 @@ export function createGadgetsRouter(db: AppDatabase, cfg: BackendEnv) {
     const spec = body.spec;
     if (!spec || typeof spec.title !== 'string' || typeof spec.htmlCode !== 'string') {
       return c.json({ error: 'Valid GadgetSpec with title and htmlCode is required.' }, 400);
+    }
+    const postIntegrity = validateStoredGadgetHtml(spec.htmlCode);
+    if (!postIntegrity.valid) {
+      return c.json(
+        {
+          error: `Gadget HTML/JS integrity check failed: ${postIntegrity.reason}`,
+          code: 'INVALID_GADGET_CODE',
+        },
+        422
+      );
     }
 
     const permissions = getRolePermissions(db.sqlite, user.role);
@@ -191,6 +202,18 @@ export function createGadgetsRouter(db: AppDatabase, cfg: BackendEnv) {
     let nextSpec = prevSpec;
 
     if (body.spec) {
+      if (typeof body.spec.htmlCode === 'string') {
+        const putIntegrity = validateStoredGadgetHtml(body.spec.htmlCode);
+        if (!putIntegrity.valid) {
+          return c.json(
+            {
+              error: `Gadget HTML/JS integrity check failed: ${putIntegrity.reason}`,
+              code: 'INVALID_GADGET_CODE',
+            },
+            422
+          );
+        }
+      }
       const maxStored = db.sqlite
         .prepare(`SELECT COALESCE(MAX(version), 0) AS max_ver FROM gadget_versions WHERE gadget_id = ?`)
         .get(gadgetId) as { max_ver: number } | undefined;

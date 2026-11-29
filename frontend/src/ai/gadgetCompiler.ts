@@ -2,6 +2,10 @@ import { InferenceMode } from 'firebase/ai';
 import { assertActiveGeminiModel, type FrontendEnv } from '../config/env';
 import { getEffectiveEnv } from '../config/runtimeKeys';
 import { executeHybridCloudGeneration } from './cloudBridge';
+import {
+  GadgetCompilationIntegrityError,
+  validateGadgetHtmlIntegrity,
+} from './gadgetIntegrityValidator';
 import type {
   DeclaredToolSpec,
   GadgetSchemaField,
@@ -12,6 +16,8 @@ import type {
 import { stripJsonCodeFences } from './localNanoRuntime';
 import { buildArchitectSystemPrompt } from './prompts';
 import { buildMasterCompilerSchema } from './schemaBuilder';
+
+export { GadgetCompilationIntegrityError, validateGadgetHtmlIntegrity };
 
 export interface CompileGadgetOptions {
   currentGadget?: GadgetSpec;
@@ -34,6 +40,23 @@ type RawCompiledTool = Omit<DeclaredToolSpec, 'inputSchema'> & {
     required?: boolean;
   }>;
 };
+
+interface RawCompiledGadgetPayload {
+  title: string;
+  subtitle: string;
+  slug: string;
+  iconName: string;
+  windowWidth?: number;
+  windowHeight?: number;
+  nanoTasks: NanoTaskSpec[];
+  masterTasks?: MasterTaskSpec[];
+  declaredTools?: RawCompiledTool[];
+  synthesizedGlobalTools?: RawCompiledTool[];
+  inboxSchema?: GadgetSchemaField[];
+  outboxSchema?: GadgetSchemaField[];
+  architectSummary: GadgetSpec['architectSummary'];
+  htmlCode: string;
+}
 
 function normalizeCompiledTool(dt: RawCompiledTool): DeclaredToolSpec {
   const inputSchema: DeclaredToolSpec['inputSchema'] = { ...(dt.inputSchema ?? {}) };
@@ -73,55 +96,62 @@ export async function compileGadgetWithMaster(
 
   const systemInstruction = buildArchitectSystemPrompt(cfg, toolsSummary, options.currentGadget);
   const responseSchema = buildMasterCompilerSchema();
+  const responseJsonSchema = JSON.parse(JSON.stringify(responseSchema)) as Record<string, unknown>;
 
-  const startedAt = performance.now();
-  const cloudRes = await executeHybridCloudGeneration({
-    taskType: 'compile_gadget',
-    prompt: trimmedPrompt,
-    systemInstruction,
-    responseJsonSchema: JSON.parse(JSON.stringify(responseSchema)) as Record<string, unknown>,
-    gadgetId: options.currentGadget?.id,
-    cfg,
-    buildFirebaseParams: (modelId) => ({
-      mode: InferenceMode.ONLY_IN_CLOUD,
-      inCloudParams: {
-        model: modelId,
-        systemInstruction,
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema,
+  const runCompilerAttempt = async (effectivePrompt: string): Promise<RawCompiledGadgetPayload> => {
+    const cloudRes = await executeHybridCloudGeneration({
+      taskType: 'compile_gadget',
+      prompt: effectivePrompt,
+      systemInstruction,
+      responseJsonSchema,
+      gadgetId: options.currentGadget?.id,
+      cfg,
+      buildFirebaseParams: (modelId) => ({
+        mode: InferenceMode.ONLY_IN_CLOUD,
+        inCloudParams: {
+          model: modelId,
+          systemInstruction,
+          generationConfig: {
+            maxOutputTokens: 65536,
+            responseMimeType: 'application/json',
+            responseSchema,
+          },
         },
-      },
-    }),
-  });
+      }),
+    });
 
-  const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
-  const raw = JSON.parse(stripJsonCodeFences(cloudRes.text)) as {
-    title: string;
-    subtitle: string;
-    slug: string;
-    iconName: string;
-    windowWidth?: number;
-    windowHeight?: number;
-    nanoTasks: NanoTaskSpec[];
-    masterTasks?: MasterTaskSpec[];
-    declaredTools?: RawCompiledTool[];
-    synthesizedGlobalTools?: RawCompiledTool[];
-    inboxSchema?: GadgetSchemaField[];
-    outboxSchema?: GadgetSchemaField[];
-    architectSummary: GadgetSpec['architectSummary'];
-    htmlCode: string;
+    return JSON.parse(stripJsonCodeFences(cloudRes.text)) as RawCompiledGadgetPayload;
   };
 
+  const startedAt = performance.now();
+  let raw = await runCompilerAttempt(trimmedPrompt);
+  let integrity = validateGadgetHtmlIntegrity(raw.htmlCode, raw.nanoTasks, raw.masterTasks);
+
+  if (!integrity.valid) {
+    const repairPrompt = [
+      trimmedPrompt,
+      '',
+      `COMPILER INTEGRITY CHECK FAILED ON PREVIOUS ATTEMPT: ${integrity.reason}`,
+      'Regenerate the complete GadgetSpec JSON with 100% syntactically valid JavaScript, properly closed <script></script> and <style></style> tags, and single quotes or backticks inside JavaScript so double quotes never prematurely close the htmlCode JSON string.',
+    ].join('\n');
+
+    raw = await runCompilerAttempt(repairPrompt);
+    integrity = validateGadgetHtmlIntegrity(raw.htmlCode, raw.nanoTasks, raw.masterTasks);
+    if (!integrity.valid) {
+      throw new GadgetCompilationIntegrityError(
+        `Compiled Gadget failed code integrity check: ${integrity.reason}`
+      );
+    }
+  }
+
+  const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
   const normalizedDeclaredTools: DeclaredToolSpec[] = (raw.declaredTools ?? []).map(
     normalizeCompiledTool
   );
-
   const synthesizedGlobalTools: DeclaredToolSpec[] = (raw.synthesizedGlobalTools ?? []).map(
     normalizeCompiledTool
   );
 
-  // Zero post-compile meddling: preserve Architect-declared schemas and code verbatim
   const gadget: GadgetSpec = {
     id: options.currentGadget?.id ?? `gad_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
     slug:

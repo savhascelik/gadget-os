@@ -6,6 +6,7 @@ import {
   callCarbonOpenAiCompatible,
   callFirebaseAiLogicGenerateContent,
   callServerGeminiGenerateContent,
+  type UpstreamAiFailure,
   type UpstreamAiResult,
 } from './aiUpstreamClients.js';
 import {
@@ -38,7 +39,11 @@ export async function executePreparedCloudAi(
   | { ok: false; status: 402 | 502; code: string; error: string }
 > {
   const hasFirebaseServer = Boolean(cfg.firebaseApiKey && cfg.firebaseProjectId);
-  let upstream: { ok: true; data: UpstreamAiResult } | { ok: false; status: number } = {
+  const isCompactTask =
+    prep.taskType === 'nano_fallback' || prep.taskType === 'generate_svg_icon';
+  const targetMaxOutputTokens = isCompactTask ? 8192 : 65536;
+
+  let upstream: { ok: true; data: UpstreamAiResult } | UpstreamAiFailure = {
     ok: false,
     status: 503,
   };
@@ -51,7 +56,8 @@ export async function executePreparedCloudAi(
       prep.systemInstruction,
       prep.prompt,
       prep.responseJsonSchema,
-      prep.inlineImage
+      prep.inlineImage,
+      targetMaxOutputTokens
     );
   } else if (cfg.serverGeminiApiKey || hasFirebaseServer) {
     const primaryTarget = prep.isCarbon ? cfg.carbonModelId : prep.modelRow.id;
@@ -74,7 +80,8 @@ export async function executePreparedCloudAi(
             prep.systemInstruction,
             prep.prompt,
             prep.responseJsonSchema,
-            prep.inlineImage
+            prep.inlineImage,
+            targetMaxOutputTokens
           )
         : await callFirebaseAiLogicGenerateContent(
             fetchImpl,
@@ -84,15 +91,40 @@ export async function executePreparedCloudAi(
             prep.prompt,
             prep.responseJsonSchema,
             prep.inlineImage,
-            prep.taskType === 'nano_fallback' || prep.taskType === 'generate_svg_icon'
+            isCompactTask,
+            targetMaxOutputTokens
           );
 
       if (upstream.ok) break;
-      if (upstream.status !== 429 && upstream.status !== 500 && upstream.status !== 503) break;
+      if (
+        upstream.status !== 429 &&
+        upstream.status !== 500 &&
+        upstream.status !== 503 &&
+        upstream.reason !== 'MAX_TOKENS' &&
+        upstream.reason !== 'EMPTY_OUTPUT'
+      ) {
+        break;
+      }
     }
   }
 
   if (!upstream.ok) {
+    if (upstream.reason === 'MAX_TOKENS') {
+      return {
+        ok: false,
+        status: 502,
+        code: 'UPSTREAM_MAX_TOKENS',
+        error: 'Cloud AI response hit output token limit and was rejected to prevent truncated code.',
+      };
+    }
+    if (upstream.reason === 'EMPTY_OUTPUT') {
+      return {
+        ok: false,
+        status: 502,
+        code: 'UPSTREAM_EMPTY_OUTPUT',
+        error: 'Cloud AI provider returned an empty response.',
+      };
+    }
     return {
       ok: false,
       status: 502,

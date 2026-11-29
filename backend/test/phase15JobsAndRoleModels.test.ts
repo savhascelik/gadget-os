@@ -314,4 +314,109 @@ describe('Phase 15 — Backend Role-Assigned Models & Asynchronous Cloud AI Job 
     });
     expect(desktopAfterBurst.status).toBe(200);
   });
+
+  it('enforces maxOutputTokens: 65536, rejects finishReason: MAX_TOKENS upstream truncations, and blocks truncated <script> payloads from overwriting working Gadgets', async () => {
+    const signupRes = await app.request('/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'shield_tester',
+        email: 'shield@example.com',
+        password: 'Password123!',
+      }),
+    });
+    const user = await signupRes.json();
+
+    // 1. Primary returns finishReason: 'MAX_TOKENS' -> rejected instead of returning truncated JSON, retries fallback cleanly
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: 'MAX_TOKENS',
+                content: { parts: [{ text: '{"title":"CutOff","htmlCode":"<script>const x = \'' }] },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: { parts: [{ text: '{"title":"CompleteApp"}' }] },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 400 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    const cloudRes = await app.request('/api/v1/ai/cloud', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        taskType: 'compile_gadget',
+        prompt: 'Build complete app',
+        responseJsonSchema: { type: 'object', properties: { title: { type: 'string' } } },
+      }),
+    });
+    expect(cloudRes.status).toBe(200);
+    const cloudJson = await cloudRes.json();
+    expect(cloudJson.text).toBe('{"title":"CompleteApp"}');
+    const sentUpstreamBody = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit)?.body));
+    expect(sentUpstreamBody.generationConfig.maxOutputTokens).toBe(65536);
+
+    // 2. Create a valid v1 Gadget, then attempt PUT with truncated <script> -> rejected with 422 INVALID_GADGET_CODE, v1 preserved!
+    const createRes = await app.request('/api/v1/gadgets', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        spec: {
+          title: 'Working V1 App',
+          subtitle: 'Clean v1',
+          slug: 'working-v1-app',
+          iconName: 'Play',
+          nanoTasks: [],
+          htmlCode: '<div class="os-app-shell"><div class="os-workbench">OK</div></div><script>(async () => { window.ok = 1; })();</script>',
+        },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const createdGadget = (await createRes.json()).gadget;
+
+    const brokenPutRes = await app.request(`/api/v1/gadgets/${createdGadget.id}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        spec: {
+          title: 'Broken V2 App',
+          htmlCode: '<div class="os-app-shell"></div><script>(async () => { const cut = \'Click ',
+        },
+      }),
+    });
+    expect(brokenPutRes.status).toBe(422);
+    expect((await brokenPutRes.json()).code).toBe('INVALID_GADGET_CODE');
+
+    const verifyGet = await app.request(`/api/v1/gadgets/${createdGadget.id}`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    const preserved = (await verifyGet.json()).gadget;
+    expect(preserved.version).toBe(1);
+    expect(preserved.title).toBe('Working V1 App');
+  });
 });

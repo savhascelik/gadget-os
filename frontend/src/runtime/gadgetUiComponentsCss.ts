@@ -25,7 +25,7 @@ body:has(.os-app-shell) { padding: 0; height: 100vh; overflow: hidden; }
   display: grid; grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
   height: 100vh; width: 100%; background: var(--os-bg); overflow: hidden;
 }
-.os-app-shell.no-sidebar { grid-template-columns: minmax(0, 1fr); }
+.os-app-shell.no-sidebar, .os-app-shell:not(:has(> .os-sidebar)) { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 680px) {
   .os-app-shell { grid-template-columns: minmax(0, 1fr); }
   .os-sidebar { display: none; }
@@ -49,7 +49,7 @@ body:has(.os-app-shell) { padding: 0; height: 100vh; overflow: hidden; }
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
 }
 .os-workbench-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   padding: 10px 16px; border-bottom: 1px solid var(--os-border); background: var(--os-surface);
 }
 .os-scroll-area { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
