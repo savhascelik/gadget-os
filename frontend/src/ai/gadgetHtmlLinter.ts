@@ -5,6 +5,7 @@ export type GadgetHtmlLintRuleId =
   | 'script-unclosed'
   | 'style-unclosed'
   | 'js-syntax-error'
+  | 'unescaped-js-template-in-html'
   | 'undeclared-nano-task'
   | 'undeclared-master-task'
   | 'unknown-os-member'
@@ -34,7 +35,7 @@ const AsyncFunctionCtor = Object.getPrototypeOf(async function () {}).constructo
 const KNOWN_OS_ROOT_MEMBERS: Record<string, ReadonlySet<string> | 'scalar'> = {
   gadgetId: 'scalar',
   ai: new Set(['nano', 'run', 'prompt', 'master', 'createAgent', 'mapChunks', 'stats', 'onStats']),
-  ui: new Set(['icon', 'toast', 'bindTabs', 'bindTelemetry']),
+  ui: new Set(['icon', 'bindIcons', 'toast', 'bindTabs', 'bindTelemetry']),
   worker: new Set(['create']),
   bus: new Set(['emit', 'on']),
   inbox: new Set(['onReceive']),
@@ -150,6 +151,18 @@ export function lintGadgetHtml(
       rule: 'style-unclosed',
       blocking: true,
       message: `Unclosed <style> block detected (${openStyles} opening vs ${closeStyles} closing tags — output was truncated).`,
+    });
+  }
+
+  const staticHtmlOnly = trimmed
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '');
+  if (/\$\{\s*(?:window\.)?os\./.test(staticHtmlOnly)) {
+    push({
+      rule: 'unescaped-js-template-in-html',
+      blocking: true,
+      message:
+        'Static HTML markup contains unexecuted JS template syntax "${window.os...}". In static HTML use <span data-os-icon="name" data-os-size="14"></span>; call window.os.ui.icon(...) ONLY inside <script>!',
     });
   }
 

@@ -20,7 +20,7 @@ export function buildMultiNanoAndUiPlaybook(): string {
     '  `const worker = window.os.worker.create({ async process(payload, ctx) { /* OffscreenCanvas / WebAssembly / ctx.emit("ev", data) / await ctx.os.ai.nano(...) */ return out; } });`',
     '  `await worker.call("process", payload, [transferables]); worker.on("ev", cb); worker.terminate();`',
     '- UI Ergonomics & Inter-App OS Mesh:',
-    '  `window.os.ui.icon(name, size)` (sparkles, cpu, layers, check, play, pause, stop, search, download, upload, send, sliders, alert, chart, clock, trash, plus, copy, refresh, eye, filter, bolt, file, message),',
+    '  `<span data-os-icon="sliders" data-os-size="14"></span>` in static HTML markup OR `window.os.ui.icon(name, size)` ONLY inside `<script>` JS strings (NEVER write `${window.os.ui.icon(...)}` inside static HTML! Supported icons: sparkles, cpu, layers, check, play, pause, stop, search, download, upload, send, sliders, alert, chart, clock, trash, plus, copy, refresh, eye, filter, bolt, file, message),',
     '  `window.os.ui.toast(message, "info"|"success"|"warn"|"error")`, `window.os.ui.bindTabs(root)` (`[data-os-tab="id"]` <-> `[data-os-panel="id"]`), `window.os.ui.bindTelemetry(root)`,',
     '  `await window.os.storage.get(key)` / `set(key, val)`, `await window.os.outbox.send(payload, { topic })`, `window.os.inbox.onReceive((data, meta) => ...)`, `window.os.tools.onAction(actionName, async (args) => ...)`, `await window.os.clipboard.copy(text)`.',
     '',

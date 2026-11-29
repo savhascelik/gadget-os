@@ -875,8 +875,23 @@ describe('Cross-Tab BroadcastChannel Mesh & Central Tool Registry Search', () =>
           opts?: { onItem?: (res: unknown, idx: number, total: number) => void }
         ) => Promise<{ items: unknown[]; completed: number; sources: { on_device: number; cloud: number } }>;
       };
-      ui: { bindTelemetry: (el?: Element) => () => void };
+      ui: {
+        bindTelemetry: (el?: Element) => () => void;
+        bindIcons: (el?: Element) => void;
+      };
     };
+
+    // 0. Declarative [data-os-icon] AND literal ${window.os.ui.icon(...)} text nodes hydrate into crisp <svg> elements
+    const iconBox = document.createElement('div');
+    iconBox.innerHTML =
+      '<button id="declBtn"><span data-os-icon="sliders" data-os-size="16"></span> Audit</button>' +
+      '<button id="legacyBtn">${window.os.ui.icon("play", 14)} Run Local Nano Audit</button>';
+    document.body.appendChild(iconBox);
+    os.ui.bindIcons(iconBox);
+    expect(iconBox.querySelector('#declBtn svg')).not.toBeNull();
+    expect(iconBox.querySelector('#legacyBtn svg')).not.toBeNull();
+    expect(iconBox.querySelector('#legacyBtn')?.textContent).toBe(' Run Local Nano Audit');
+    iconBox.remove();
 
     // 1. Initial telemetry is honest idle state
     os.ui.bindTelemetry(container);

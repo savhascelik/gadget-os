@@ -350,6 +350,29 @@ describe('Phase 6 & 7 — Full-Page Editorial Store, Live Product Stage, /auth, 
       within(liveStorePage).getByRole('heading', { level: 1, name: 'Receipt & Split Calculator' })
     ).toBeInTheDocument();
 
+    // Clicking @studio_creator opens the User Workspace & Applications modal with Ownership & Public status cards!
+    fireEvent.click(within(liveStorePage).getByTestId('platform-auth-btn'));
+    const appsModal = await screen.findByTestId('user-workspace-modal');
+    expect(within(appsModal).getByText('@studio_creator')).toBeInTheDocument();
+    expect(within(appsModal).getByTestId('user-apps-count-mine')).toHaveTextContent('1');
+    expect(within(appsModal).getByTestId('user-apps-count-public')).toHaveTextContent('1');
+
+    const publishedCard = within(appsModal).getByTestId('user-app-card-receipt-splitter');
+    expect(publishedCard).toHaveTextContent('My App');
+    expect(publishedCard).toHaveTextContent('Public in Store');
+
+    // Jump back to Studio directly from the portfolio card and verify Studio Launchpad ownership & visibility badges!
+    fireEvent.click(within(publishedCard).getByRole('button', { name: /Studio/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('desktop-workspace')).toBeInTheDocument();
+      const studioLaunchIcon = screen.getByTestId('desktop-icon-receipt-splitter');
+      expect(studioLaunchIcon).toHaveAttribute('data-ownership', 'mine');
+      expect(studioLaunchIcon).toHaveAttribute('data-visibility', 'public_store');
+      expect(studioLaunchIcon).toHaveTextContent('Mine');
+      expect(studioLaunchIcon).toHaveTextContent('Public');
+      expect(screen.getByTestId('desktop-icon-nda-scanner')).toHaveAttribute('data-ownership', 'starter');
+    });
+
     meshBus.close();
   });
 

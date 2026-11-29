@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Code2, Layers, Loader2, Play, Plus, Store, Terminal } from 'lucide-react';
+import { Code2, Globe, Layers, Link2, Loader2, Play, Plus, Store, Terminal } from 'lucide-react';
 import type { GlobalCodeModeResult } from '../ai/hybridEngine';
 import type { DesktopGadgetRecord, QuotaStatus } from '../api/backendClient';
 import type { OsThemeMode } from '../config/env';
 import type { UiDictionary } from '../i18n/en';
 import { DockOverlays } from './dock/DockOverlays';
 import { GadgetIcon } from './GadgetIcon';
+import { resolveGadgetOwnershipMeta, resolveGadgetVisibilityMeta } from './gadgetOwnershipMeta';
 
 export type DockMode = 'create' | 'code_mode';
 export type CompilePhase = 'idle' | 'architecting' | 'mounted';
 
 export interface CommandDockProps {
   gadgets: DesktopGadgetRecord[];
+  currentUserId?: string | null;
   focusedGadgetId: string | null;
   theme: OsThemeMode;
   quota?: QuotaStatus;
@@ -26,6 +28,7 @@ export interface CommandDockProps {
 
 export const CommandDock: React.FC<CommandDockProps> = ({
   gadgets,
+  currentUserId,
   focusedGadgetId,
   theme,
   quota,
@@ -140,12 +143,14 @@ export const CommandDock: React.FC<CommandDockProps> = ({
             {gadgets.map((g) => {
               const isActive = g.windowState.isOpen && !g.windowState.isMinimized;
               const isFocused = focusedGadgetId === g.id && isActive;
+              const ownership = resolveGadgetOwnershipMeta(g, currentUserId);
+              const vis = resolveGadgetVisibilityMeta(g);
               return (
                 <button
                   key={g.id}
                   type="button"
                   onClick={() => onSelectGadget(g.id)}
-                  title={`${g.title} (v${g.version})`}
+                  title={`${g.title} · ${ownership.label} · ${vis.label} (v${g.version})`}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] transition ${
                     isFocused
                       ? isLight
@@ -161,7 +166,13 @@ export const CommandDock: React.FC<CommandDockProps> = ({
                   }`}
                 >
                   <GadgetIcon name={g.iconName} size={13} strokeWidth={1.5} />
-                  <span className="max-w-[110px] truncate">{g.title}</span>
+                  <span className="max-w-[106px] truncate">{g.title}</span>
+                  {vis.kind === 'public_store' && (
+                    <Globe size={11} strokeWidth={1.6} className={isLight ? 'text-sky-600' : 'text-sky-400'} />
+                  )}
+                  {vis.kind === 'unlisted' && (
+                    <Link2 size={11} strokeWidth={1.6} className={isLight ? 'text-amber-600' : 'text-amber-400'} />
+                  )}
                   {g.windowState.isOpen && (
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${

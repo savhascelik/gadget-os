@@ -1,6 +1,7 @@
 /**
  * Zero-dependency Shadcn/Geist UI micro-helpers (`window.os.ui`) injected
- * into the Gadget sandbox: crisp stroke-1.65 Lucide vector icons, non-blocking toasts,
+ * into the Gadget sandbox: crisp stroke-1.65 Lucide vector icons, declarative
+ * `[data-os-icon]` + template-token icon hydration, non-blocking toasts,
  * accessible animated tabs, and 100% honest live telemetry (`[data-os-telemetry]`).
  */
 export function buildUiBridgeSnippet(): string {
@@ -37,6 +38,61 @@ export function buildUiBridgeSnippet(): string {
     const key = String(name || 'sparkles').toLowerCase();
     const inner = ICON_PATHS[key] || '<circle cx="12" cy="12" r="8"/>';
     return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+  }
+
+  let hydratingIcons = false;
+  function hydrateIconsInDom(rootEl) {
+    if (hydratingIcons) return;
+    const scope = rootEl || (typeof document !== 'undefined' ? document.body || document : null);
+    if (!scope) return;
+    hydratingIcons = true;
+    try {
+      if (typeof scope.querySelectorAll === 'function') {
+        const decl = scope.querySelectorAll('[data-os-icon]');
+        Array.from(decl || []).forEach(function(el) {
+          if (el.querySelector && el.querySelector('svg')) return;
+          const iconName = el.getAttribute('data-os-icon');
+          if (!iconName) return;
+          const sz = Number(el.getAttribute('data-os-size') || 14);
+          el.innerHTML = renderIconSvg(iconName, sz > 0 ? sz : 14);
+        });
+      }
+      const doc = (scope && scope.ownerDocument) || (typeof document !== 'undefined' ? document : null);
+      if (doc && typeof doc.createTreeWalker === 'function') {
+        const tokenRe = /\\$\\{\\s*(?:window\\.)?os\\.ui\\.icon\\(\\s*['"]([^'"]+)['"]\\s*(?:,\\s*(\\d+))?\\s*\\)\\s*\\}/g;
+        const showTextMask = typeof NodeFilter !== 'undefined' && NodeFilter.SHOW_TEXT ? NodeFilter.SHOW_TEXT : 4;
+        const walker = doc.createTreeWalker(scope, showTextMask, null);
+        const hits = [];
+        let current;
+        while ((current = walker.nextNode())) {
+          const parentTag = current.parentNode && current.parentNode.nodeName ? String(current.parentNode.nodeName).toUpperCase() : '';
+          if (parentTag === 'SCRIPT' || parentTag === 'STYLE' || parentTag === 'TEXTAREA' || parentTag === 'CODE' || parentTag === 'PRE') continue;
+          const val = current.nodeValue || '';
+          if (val.indexOf('os.ui.icon(') !== -1 && tokenRe.test(val)) hits.push(current);
+          tokenRe.lastIndex = 0;
+        }
+        hits.forEach(function(textNode) {
+          const raw = textNode.nodeValue || '';
+          tokenRe.lastIndex = 0;
+          const frag = doc.createDocumentFragment();
+          let lastIdx = 0;
+          let m;
+          while ((m = tokenRe.exec(raw)) !== null) {
+            if (m.index > lastIdx) frag.appendChild(doc.createTextNode(raw.slice(lastIdx, m.index)));
+            const wrap = doc.createElement('span');
+            wrap.style.display = 'inline-flex';
+            wrap.style.alignItems = 'center';
+            wrap.innerHTML = renderIconSvg(m[1], m[2] ? Number(m[2]) : 14);
+            if (wrap.firstChild) frag.appendChild(wrap.firstChild);
+            lastIdx = m.index + m[0].length;
+          }
+          if (lastIdx < raw.length) frag.appendChild(doc.createTextNode(raw.slice(lastIdx)));
+          if (textNode.parentNode) textNode.parentNode.replaceChild(frag, textNode);
+        });
+      }
+    } finally {
+      hydratingIcons = false;
+    }
   }
 
   function showToast(message, variant, durationMs) {
@@ -103,9 +159,7 @@ export function buildUiBridgeSnippet(): string {
     const formatted = formatHonestTelemetryLabel(snap || aiStatsState);
     Array.from(nodes).forEach(function(el) {
       el.textContent = formatted.text;
-      if (typeof el.setAttribute === 'function') {
-        el.setAttribute('data-os-source', formatted.tier);
-      }
+      if (typeof el.setAttribute === 'function') el.setAttribute('data-os-source', formatted.tier);
     });
   }
 
@@ -120,12 +174,28 @@ export function buildUiBridgeSnippet(): string {
     return function unbind() { aiStatsListeners.delete(handler); };
   }
 
+  function bootUiDomObservers() {
+    hydrateIconsInDom(undefined);
+    syncTelemetryDomNodes(undefined, aiStatsState);
+    if (typeof MutationObserver === 'function' && document && document.body) {
+      const obs = new MutationObserver(function() {
+        if (!hydratingIcons) hydrateIconsInDom(document.body);
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', function() { syncTelemetryDomNodes(undefined, aiStatsState); });
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootUiDomObservers);
+    } else {
+      setTimeout(bootUiDomObservers, 0);
+    }
   }
 
   const osUi = Object.freeze({
     icon: renderIconSvg,
+    bindIcons: hydrateIconsInDom,
     toast: showToast,
     bindTabs: bindTabs,
     bindTelemetry: bindTelemetry

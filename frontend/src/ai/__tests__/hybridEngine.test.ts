@@ -21,6 +21,7 @@ import {
   type NanoTaskSpec,
 } from '../index';
 import * as aiModuleExports from '../index';
+import { lintGadgetHtml } from '../gadgetHtmlLinter';
 import { ToolRegistry } from '../../runtime/toolRegistry';
 
 const TEST_ENV = parseFrontendEnv({
@@ -1147,5 +1148,17 @@ describe('Dual-Tier firebase/ai Hybrid Engine', () => {
     // Preserved unescaped double quotes inside JS intact!
     expect(v2.gadget.htmlCode).toContain('Click "Start AI Match" to begin');
     expect(v2.gadget.htmlCode).toContain('data-os-telemetry');
+
+    // Also verify lintGadgetHtml blocks unexecuted ${window.os.ui.icon(...)} in static HTML while allowing data-os-icon & <script> usage
+    const badStaticIcon = lintGadgetHtml(
+      '<div class="os-app-shell"><button>${window.os.ui.icon("sliders", 16)} Audit Workbench</button></div><script>const ok = 1;</script>'
+    );
+    expect(badStaticIcon.valid).toBe(false);
+    expect(badStaticIcon.blockingIssues.some((i) => i.rule === 'unescaped-js-template-in-html')).toBe(true);
+
+    const goodIconHtml = lintGadgetHtml(
+      '<div class="os-app-shell"><button><span data-os-icon="sliders" data-os-size="16"></span> Audit Workbench</button></div><script>const dyn = `${window.os.ui.icon("play", 14)} Run`; window.os.ui.bindIcons();</script>'
+    );
+    expect(goodIconHtml.valid).toBe(true);
   });
 });

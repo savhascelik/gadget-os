@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   ExternalLink,
+  Globe,
   Inbox,
+  Link2,
   Maximize2,
   Minimize2,
   Minus,
@@ -107,6 +109,31 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
         >
           v{record.version}
         </span>
+        {record.visibility === 'public_store' && (
+          <span
+            data-testid={`window-public-pill-${record.slug}`}
+            className={`hidden shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-medium md:inline-flex ${
+              isLight
+                ? 'border-sky-600/30 bg-sky-50 text-sky-800'
+                : 'border-sky-400/30 bg-sky-400/12 text-sky-200'
+            }`}
+          >
+            <Globe size={9.5} strokeWidth={1.6} />
+            <span>Public</span>
+          </span>
+        )}
+        {record.visibility === 'unlisted' && (
+          <span
+            className={`hidden shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-medium md:inline-flex ${
+              isLight
+                ? 'border-amber-600/30 bg-amber-50 text-[#92400E]'
+                : 'border-amber-500/30 bg-amber-500/12 text-amber-200'
+            }`}
+          >
+            <Link2 size={9.5} strokeWidth={1.6} />
+            <span>Shared</span>
+          </span>
+        )}
       </div>
 
       {/* Right: Compact Telemetry Pill + Unified Segmented Action Capsule + Window Controls */}
