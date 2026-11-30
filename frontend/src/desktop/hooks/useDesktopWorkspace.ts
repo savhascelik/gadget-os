@@ -6,6 +6,7 @@ import {
 } from '../../ai/hybridEngine';
 import {
   backendClient,
+  isAuthenticatedSession,
   readOfflineMetrics,
   wrapDefaultGadgetsForDesktop,
   type CommunityMetrics,
@@ -90,7 +91,9 @@ export function useDesktopWorkspace(params: {
     (async () => {
       const sess = await backendClient.initSession();
       if (!active) return;
-      setSession(sess);
+      setSession((prev) =>
+        prev && isAuthenticatedSession(prev) && !isAuthenticatedSession(sess) ? prev : sess
+      );
 
       const loadedGadgets = await backendClient.loadDesktopGadgets(DEFAULT_GADGETS, sess.user.id);
       if (!active) return;

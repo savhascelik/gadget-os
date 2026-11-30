@@ -1,0 +1,42 @@
+{
+  "id": "/app/tactical-tic-tac-toe",
+  "name": "Tactical Tic Tac Toe",
+  "short_name": "Tactical Tic Tac Toe",
+  "description": "Local PvP, Player vs AI, and Autonomous AI vs AI Duel with Real-Time Telemetry — Powered by GadgetOS",
+  "start_url": "/app/tactical-tic-tac-toe",
+  "scope": "/app/tactical-tic-tac-toe",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/tactical-tic-tac-toe/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/tactical-tic-tac-toe/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/tactical-tic-tac-toe/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/tactical-tic-tac-toe/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

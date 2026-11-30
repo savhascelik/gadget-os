@@ -1,0 +1,42 @@
+{
+  "id": "/app/nda-risk-triage",
+  "name": "NDA Risk Triage Scanner",
+  "short_name": "NDA Risk Triage Scanner",
+  "description": "Private local clause risk classification with optional Cloud Master redline drafting — Powered by GadgetOS",
+  "start_url": "/app/nda-risk-triage",
+  "scope": "/app/nda-risk-triage",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/nda-risk-triage/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/nda-risk-triage/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/nda-risk-triage/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/nda-risk-triage/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

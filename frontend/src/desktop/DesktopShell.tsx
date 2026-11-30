@@ -145,32 +145,53 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
     [redirectGuestToSignup, ws]
   );
 
+  const vipBannerNode = vipBanner ? (
+    <div
+      role="status"
+      data-testid="judge-activated-banner"
+      className={`z-40 flex items-center justify-between gap-2 border-b px-4 py-1.5 text-xs font-medium ${
+        isLight ? 'border-amber-600/30 bg-amber-50 text-[#92400E]' : 'border-amber-500/30 bg-amber-500/12 text-amber-200'
+      }`}
+    >
+      <span className="flex items-center gap-2">
+        <ShieldCheck size={14} strokeWidth={1.5} className="text-amber-400" />
+        <span>{vipBanner}</span>
+      </span>
+      <button type="button" aria-label="Dismiss VIP banner" onClick={() => setVipBanner(null)}>
+        <X size={13} strokeWidth={1.5} />
+      </button>
+    </div>
+  ) : null;
+
   if (route.kind !== 'desktop') {
     return (
-      <OsRoutePagesHost
-        route={route}
-        cfg={effectiveCfg}
-        dict={dict}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        nanoStatus={ws.nanoStatus}
-        session={ws.session}
-        gadgets={ws.gadgets}
-        meshBus={meshBus}
-        toolRegistry={toolRegistry}
-        nanoExecutor={nanoExecutor}
-        masterExecutor={masterExecutor}
-        navigateRoute={navigateRoute}
-        onSessionChange={applySessionTransition}
-        onWalletSync={handleWalletSync}
-        onAcceptForkedGadget={ws.acceptForkedGadget}
-        onReplaceGadgetRecord={ws.replaceGadgetRecord}
-        onOpenGadgetInStudio={ws.openOrToggleGadget}
-        onRefineGadget={ws.handleRefineGadget}
-        onActivateGadgetVersion={ws.handleActivateGadgetVersion}
-        onForkOwnedGadget={ws.handleForkOwnedGadget}
-        onTelemetryActivity={ws.handleTelemetryActivity}
-      />
+      <>
+        {vipBannerNode}
+        <OsRoutePagesHost
+          route={route}
+          cfg={effectiveCfg}
+          dict={dict}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          nanoStatus={ws.nanoStatus}
+          session={ws.session}
+          gadgets={ws.gadgets}
+          meshBus={meshBus}
+          toolRegistry={toolRegistry}
+          nanoExecutor={nanoExecutor}
+          masterExecutor={masterExecutor}
+          navigateRoute={navigateRoute}
+          onSessionChange={applySessionTransition}
+          onWalletSync={handleWalletSync}
+          onAcceptForkedGadget={ws.acceptForkedGadget}
+          onReplaceGadgetRecord={ws.replaceGadgetRecord}
+          onOpenGadgetInStudio={ws.openOrToggleGadget}
+          onRefineGadget={ws.handleRefineGadget}
+          onActivateGadgetVersion={ws.handleActivateGadgetVersion}
+          onForkOwnedGadget={ws.handleForkOwnedGadget}
+          onTelemetryActivity={ws.handleTelemetryActivity}
+        />
+      </>
     );
   }
 
@@ -197,23 +218,7 @@ export const DesktopShell: React.FC<DesktopShellProps> = ({
         onWalletSync={handleWalletSync}
       />
 
-      {vipBanner && (
-        <div
-          role="status"
-          data-testid="judge-activated-banner"
-          className={`z-30 flex items-center justify-between gap-2 border-b px-4 py-1.5 text-xs font-medium ${
-            isLight ? 'border-amber-600/30 bg-amber-50 text-[#92400E]' : 'border-amber-500/30 bg-amber-500/12 text-amber-200'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <ShieldCheck size={14} strokeWidth={1.5} className="text-amber-400" />
-            <span>{vipBanner}</span>
-          </span>
-          <button type="button" aria-label="Dismiss VIP banner" onClick={() => setVipBanner(null)}>
-            <X size={13} strokeWidth={1.5} />
-          </button>
-        </div>
-      )}
+      {vipBannerNode}
 
       <main className="relative flex-1 overflow-hidden p-5">
         <DesktopLaunchpadGrid

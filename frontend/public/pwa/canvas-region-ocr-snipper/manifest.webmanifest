@@ -1,0 +1,42 @@
+{
+  "id": "/app/canvas-region-ocr-snipper",
+  "name": "Canvas Region Crop OCR",
+  "short_name": "Canvas Region Crop OCR",
+  "description": "Interactive HTML5 canvas drag-crop selector + local Gemini Nano JPEG region OCR — Powered by GadgetOS",
+  "start_url": "/app/canvas-region-ocr-snipper",
+  "scope": "/app/canvas-region-ocr-snipper",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/canvas-region-ocr-snipper/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/canvas-region-ocr-snipper/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/canvas-region-ocr-snipper/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/canvas-region-ocr-snipper/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

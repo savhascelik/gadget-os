@@ -1,0 +1,42 @@
+{
+  "id": "/app/calorie-vision-studio",
+  "name": "Calorie Vision Studio",
+  "short_name": "Calorie Vision Studio",
+  "description": "Instant visual calorie & macro analysis studio powered by local Gemini Nano ($0.00) — Powered by GadgetOS",
+  "start_url": "/app/calorie-vision-studio",
+  "scope": "/app/calorie-vision-studio",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/calorie-vision-studio/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/calorie-vision-studio/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/calorie-vision-studio/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/calorie-vision-studio/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

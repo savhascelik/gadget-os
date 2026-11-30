@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { env } from '../config/env';
+import { STATIC_SAME_ORIGIN_PWA_SLUGS } from './staticPwaCatalog';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -70,6 +71,7 @@ function upsertHeadLink(rel: string, href: string, crossOrigin?: string): () => 
     document.head.appendChild(el);
   }
   if (crossOrigin) el.setAttribute('crossorigin', crossOrigin);
+  else el.removeAttribute('crossorigin');
   el.setAttribute('href', href);
   return () => {
     if (created && el?.parentNode) el.parentNode.removeChild(el);
@@ -88,6 +90,13 @@ export function buildManifestHrefForApi(apiBaseUrl: string, encodedSlug: string,
   try {
     const apiOrigin = new URL(apiBaseUrl).origin;
     if (apiOrigin !== pageOrigin) {
+      const normalizedSlug = decodeURIComponent(encodedSlug).toLowerCase();
+      if (STATIC_SAME_ORIGIN_PWA_SLUGS.has(normalizedSlug)) {
+        return {
+          href: `/pwa/${encodedSlug}/manifest.webmanifest`,
+          isCrossOrigin: false,
+        };
+      }
       return {
         href: `${baseHref}?origin=${encodeURIComponent(pageOrigin)}`,
         isCrossOrigin: true,
@@ -107,7 +116,12 @@ export function usePwaInstallPrompt(slug: string): PwaInstallState {
     encodedSlug,
     pageOrigin
   );
-  const appleTouchIconHref = `${env.apiBaseUrl}/pwa/${encodedSlug}/icon-192.png`;
+  const hasSameOriginStaticIcon =
+    /^https?:\/\//i.test(env.apiBaseUrl) &&
+    STATIC_SAME_ORIGIN_PWA_SLUGS.has(slug.toLowerCase());
+  const appleTouchIconHref = hasSameOriginStaticIcon
+    ? `/pwa/${encodedSlug}/icon-192.png`
+    : `${env.apiBaseUrl}/pwa/${encodedSlug}/icon-192.png`;
 
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);

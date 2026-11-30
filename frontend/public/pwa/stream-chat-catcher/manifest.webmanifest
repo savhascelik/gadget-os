@@ -1,0 +1,42 @@
+{
+  "id": "/app/stream-chat-catcher",
+  "name": "Stream Chat Catcher",
+  "short_name": "Stream Chat Catcher",
+  "description": "Artistic real-time video stream OCR with local AI message categorization — Powered by GadgetOS",
+  "start_url": "/app/stream-chat-catcher",
+  "scope": "/app/stream-chat-catcher",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/stream-chat-catcher/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/stream-chat-catcher/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/stream-chat-catcher/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/stream-chat-catcher/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

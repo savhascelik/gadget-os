@@ -1,155 +1,72 @@
 # GadgetOS
 
-**Cloud Gemini builds the app once. Local Gemini Nano runs it on your device for $0.00.**
+Turn repeatable daily tasks into small, updatable apps powered by local Gemini Nano.
 
-Built for the **Google Firebase `#BuildHybridAI 2026` Hackathon** · Open Source under the [MIT License](./LICENSE)
+Live Workspace: https://gadget-os.web.app  
+Public App Store: https://gadget-os.web.app/store  
+Open source under the [MIT License](./LICENSE), built for the Google Firebase #BuildHybridAI Hackathon.
 
----
+## Why This Exists
 
-## Why We Built This
+Most of the work we do on a computer is made up of small, repetitive chores. Maybe you export a CSV every week and filter it the same way, pull totals out of screenshots and invoices, watch a fast-moving YouTube live chat to catch actual viewer questions, track the calories in your lunch, or turn rough meeting notes into a to-do board.
 
-When you build a small everyday software tool with AI (like a receipt parser, a live screen reader, or a contract clause checker), you usually run into two practical engineering trade-offs:
+Pasting the same instructions into a chat window every morning gets old quickly because chat replies disappear as soon as you move on. At the same time, building a traditional web app that sends every click, table row, or camera frame to a large cloud model feels wasteful. Latency adds up, API credits burn on routine work, your private files travel over the network, and the tool stops working the moment your connection drops.
 
-1. **Calling a large cloud model on every click is wasteful for routine tasks:** If an app processes 25 rows of a table or checks a camera feed every two seconds, sending every single step to a cloud API adds latency, burns quota, stops working offline, and sends private user files over the network.
-2. **A 3B local browser model cannot do everything in one giant prompt:** Chrome's built-in **Gemini Nano** runs right on the user's machine for `$0.00` and keeps data local, but if you ask a 3B model to parse a long document, do arithmetic, and format a complex report all at once, it struggles.
+GadgetOS takes a simpler, more practical path. You describe the tool you want once in plain English. Cloud Gemini acts as the software architect, writing clean HTML, CSS, and JavaScript for all the mechanical parts like tables, math, charts, canvas cropping, and local storage, while wiring Chrome's built-in Gemini Nano into the specific functions that actually need language or visual understanding. Once compiled, the app runs those everyday AI steps directly on your own machine for $0.00.
 
-**GadgetOS** connects those two strengths using **Firebase AI Logic (`firebase/ai`)**:
+## Everyday Apps Running in the Store
 
-- **Compile once in the cloud (`InferenceMode.ONLY_IN_CLOUD`):** A large cloud Gemini model acts as the software architect. It writes the UI, puts all deterministic work (math, filtering, deduplication, state, charts, Web Workers) into plain JavaScript, and breaks the AI work down into small, JSON-schema-locked tasks sized specifically for a 3B local model.
-- **Run locally as many times as you want (`InferenceMode.PREFER_ON_DEVICE`):** Once an app is built, daily interactions run on Chrome's built-in **Gemini Nano** (`text` and `image` inputs) at `$0.00` marginal token cost, even with Wi-Fi turned off.
+If you visit https://gadget-os.web.app/store right now, you can open, install, or inspect a dozen working hybrid apps built on this model.
 
----
+Excel Slide and SQL Workbench lets you drop in a local CSV or JSON dataset, ask a question in plain English, and have local Gemini Nano write the SQL query while client JavaScript renders KPI cards, distribution bars, and category shares. Because personal tools are meant to grow with you, opening the app in Studio lets you ask for new visual widgets and upgrade it to a new version without losing your saved queries.
 
-## How GadgetOS Uses Gemini Nano in Practice
+Stream Chat Catcher solves a very different kind of daily problem. You draw a vertical selection box over the chat column of a live stream, and local Gemini Nano reads the visible lines through multimodal OCR and separates genuine viewer questions from general chatter at zero token cost.
 
-Instead of treating local AI as a single "summarize text" button, GadgetOS gives generated apps an execution runtime designed around how small on-device models actually perform best:
+Apps can also work together side by side. When you snip a metric from a report image inside Canvas Region Crop OCR, a small local Gemini Nano message adapter translates that output into the format expected by Notes to Action Board next door and drops a ready-to-track card straight onto your Kanban list. Alongside productivity tools, the Store includes everyday utilities like Calorie Vision Studio for meal photo macro estimation and Tactical Tic Tac Toe, where local JavaScript validates every move returned by Gemini Nano so the board state always stays legal.
 
-### 1. Multi-Step Specialist Chains (`session.clone()` LRU Pool)
-Because local inference is free, a single app can split a complex job across multiple narrow Nano specialists:
-- **Example:** In a live stream or camera workflow, *Specialist 1* (`image + text`) observes the frame and extracts raw text or scene events. Plain JavaScript deduplicates what was already seen. *Specialist 2* (`text`-only) scores sentiment, urgency, or safety rules only on newly detected items.
-- **Warm KV Cache without Context Bleed:** Under the hood (`frontend/src/ai/nanoSessionPool.ts`), GadgetOS keeps up to 4 active `(modality + systemPrompt)` template sessions warm in memory (`90s` idle TTL). Each inference runs on an isolated `await baseSession.clone()` and destroys the clone immediately after completion. Repeat calls reuse the prefill cache while keeping every frame or chunk clean.
+## How It Is Built
 
-### 2. Chunked Batch Processing (JS Map-Reduce + Local Nano)
-Rather than stuffing 20 paragraphs or table rows into one prompt, apps split large inputs in JavaScript, iterate sequentially through `window.os.ai.nano(...)` with live step progress, and compute final totals or SVG charts deterministically in JS. Running 25 local Nano calls in a loop costs `$0.00`.
+GadgetOS was developed in Google Antigravity using Firebase AI Logic (`firebase/ai`), Firebase App Check, Firebase Hosting, React, TypeScript, and a lightweight Node.js backend backed by `node:sqlite`.
 
-### 3. Background Workers for Continuous Streams (`window.os.worker`)
-Apps that watch a screen region (`getDisplayMedia`), webcam (`getUserMedia`), or large local file can spawn a sandboxed Web Worker (`OffscreenCanvas` + WebAssembly + Transferable `ArrayBuffer`s). Frame cropping and pixel-change checks happen off the main thread so unchanged frames never trigger unnecessary Nano calls and the UI stays responsive.
+Under the hood, we split cloud compilation from local runtime execution. When you create or update an app, a two-stage Cloud Gemini compiler first plans the blueprint of local Nano tasks, JSON schemas, and tools, then generates raw unescaped HTML and JavaScript checked by an AST and schema linter before saving. That two-stage split keeps version upgrades clean and avoids truncated scripts.
 
-### 4. Honest Hybrid Escalation & Cross-Device Fallback
-- **Intentional Cloud Escalation (`window.os.ai.master`):** When a workflow genuinely needs broad reasoning (such as drafting a formal multi-page revision after local Nano flags risky clauses), the app hands just that step to Cloud Gemini.
-- **Mobile & Browser Fallback (`inCloudParams`):** Every published app can be installed as a standalone PWA (`/app/:slug`). On desktop Chrome with Built-in AI available, it runs locally on the GPU. On phones or browsers without `window.LanguageModel`, `firebase/ai` automatically routes through `gemini-3.5-flash-lite` so shared links still work anywhere.
+At runtime, every app runs inside an isolated sandbox (`CSP: connect-src 'none'`) and talks to our hybrid engine through simple `window.os.ai` helpers. Small on-device models do their best work when each step is narrow and structured, so we provide schema-checked retries, sliding-window agent memory that stays comfortably within local context limits, sequential chunk helpers for longer lists, and a warm session pool that clones system prompts cleanly per call. On desktop Chrome 138+ with Built-in AI enabled, text and image prompts execute locally on the user's GPU for $0.00, and local-file apps keep working even with Wi-Fi turned off. When someone opens a shared link or installs a PWA on a phone or a browser where local Gemini Nano is not available yet, signed-in workspaces fall back smoothly through Firebase AI Logic in the cloud so the app stays usable everywhere without exposing unauthenticated cloud endpoints.
 
----
+## Where Desktop and Mobile Go Next with PWAs and Nano
 
-## Architecture Overview
+Every app on GadgetOS already ships with its own Web App Manifest and service worker, meaning you can install the workspace or any individual Store app onto your desktop Dock or your phone home screen as a standalone fullscreen PWA with a single click.
 
-```mermaid
-flowchart TB
-  subgraph BuildTime["1. Build Time (Cloud Architect — ONLY_IN_CLOUD)"]
-    UserPrompt["User Prompt or Runtime Auto-Heal"] --> JobQueue["Async Compile Job (/api/v1/ai/jobs)"]
-    JobQueue --> Architect["Cloud Gemini Architect (Structured GadgetSpec)"]
-    Architect --> Spec["Compiled App (UI + JS/Worker Logic + Narrow Nano Schemas)"]
-  end
+Today, desktop Chrome gives us an honest preview of how good local-first web software feels when a browser app can tap directly into an on-device model with no multi-gigabyte installer and no API key setup. Right now mobile browsers still rely on our cloud safety net for the AI step, and we are upfront about that. What makes us genuinely optimistic about building on standard PWAs and Firebase AI Logic is watching where mobile hardware and browsers are heading next.
 
-  subgraph RunTime["2. Daily Runtime (Hybrid Execution — PREFER_ON_DEVICE)"]
-    Spec --> Sandbox["Cross-Origin Sandbox (/sandbox/gadgets/:id · CSP: connect-src 'none')"]
-    Sandbox -->|"window.os.worker"| Worker["Web Worker (OffscreenCanvas / Wasm / Stream Gating)"]
-    Sandbox -->|"window.os.ai.nano() / prompt()"| HybridEngine["Firebase AI Logic (PREFER_ON_DEVICE + App Check)"]
-    HybridEngine -->|"Desktop Chrome GPU ($0.00, Offline)"| SessionPool["Gemini Nano 3B + LRU session.clone() Pool"]
-    HybridEngine -->|"Mobile / Unsupported Browser"| LiteFallback["Cloud Fallback (gemini-3.5-flash-lite)"]
-    Sandbox -->|"window.os.ai.master()"| CloudMaster["Optional Heavy Cloud Step"]
-  end
+As built-in Nano models and NPU access roll out to mobile browsers over the coming year, these exact same lightweight PWAs on an Android or iOS home screen will be able to shift from cloud fallback to running locally in your pocket without changing a line of application code. A meal tracker, a receipt splitter, a whiteboard snipper, or a field checklist on your phone becomes an instant, offline, private tool where your camera photos never leave your device. Instead of renting twenty rigid SaaS subscriptions for small daily routines, people can keep a handful of personal, updatable apps that live on their own screens and run on their own chips.
 
-  subgraph Distribution["3. Multi-Window Mesh & Open Web PWA"]
-    Sandbox <-->|"BroadcastChannel"| Mesh["Inter-App Inbox / Outbox Across Windows & Tabs"]
-    Spec --> Store["Public Store (/store) & Installable Standalone PWAs (/app/:slug)"]
-  end
+## Running Locally
+
+You will need Node.js `22.5+` or `24+` (which includes native `node:sqlite`) and Google Chrome `138+` if you want on-device Gemini Nano execution.
+
+To turn on Chrome's built-in Gemini Nano for $0.00 local text and vision runs, open the following three flags in Chrome, set the first one to Enabled BypassPerfRequirement and the other two to Enabled, then relaunch the browser:
+
+```text
+chrome://flags/#optimization-guide-on-device-model
+chrome://flags/#prompt-api-for-gemini-nano
+chrome://flags/#prompt-api-for-gemini-nano-multimodal-input
 ```
 
-### Core `firebase/ai` Integration
+Then clone the repository, configure your environment file, install dependencies, and start the dev servers:
 
-Hybrid routing lives in `frontend/src/ai/hybridEngine.ts`, `frontend/src/ai/nanoCascadeRunner.ts`, and `frontend/src/ai/nanoSessionPool.ts`:
-
-```ts
-const model = getGenerativeModel(ai, {
-  mode: InferenceMode.PREFER_ON_DEVICE,
-  onDeviceParams: {
-    createOptions: {
-      expectedInputs: hasImage ? [{ type: 'text' }, { type: 'image' }] : [{ type: 'text' }],
-      expectedOutputs: [{ type: 'text' }],
-      initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
-    },
-    promptOptions: { responseConstraint: jsonSchema },
-  },
-  inCloudParams: {
-    model: cfg.fallbackModel, // "gemini-3.5-flash-lite"
-    systemInstruction: systemPrompt,
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseSchema: firebaseSchema,
-      thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-    },
-  },
-});
-```
-
----
-
-## Key Platform Features
-
-- **Cross-Origin Zero-Egress Sandbox:** Generated apps run on a dedicated sandbox origin (`/sandbox/gadgets/:id` with `CSP: connect-src 'none'`). Apps get clean access to standard browser APIs (Canvas, Workers, WebAssembly, MediaDevices, Audio, SpeechSynthesis, IndexedDB) without access to host session tokens or external network requests.
-- **Live Local `$0.00` Telemetry (`window.os.ai.stats`):** Apps and the OS shell display live on-device call counts, latency, and provenance (`Local Nano · $0.00` vs `Cloud Fallback`), plus an automatic **Offline Mode** indicator when Wi-Fi is disconnected.
-- **`Inspect Brain` (`v1 <-> v2` History) & `Auto-Heal`:** Inspect the exact schemas and code generated by the Cloud Architect, switch between versions without losing local storage state, or repair runtime script errors with one click.
-- **Inter-App Bus & `Ctrl+K` Global Orchestrator:** Apps can pass typed payloads across open windows or multi-monitor popout tabs (`/?window=:slug`) via `window.os.outbox` / `window.os.inbox`, and expose actions to the BM25-indexed `Ctrl+K` command bar.
-- **Public Store (`/store`) & Installable PWAs (`/app/:slug`):** Browse, test, fork, or install individual tools as standalone Desktop, Android, or iOS PWAs with dynamically generated `manifest.webmanifest` files and PNG icons.
-
----
-
-## Where GadgetOS Goes Next
-
-Right now, browser-native local inference is at its strongest on desktop Chrome, while mobile devices still lean on our `firebase/ai` cloud fallback. What excites us about building on standard web APIs and Firebase AI Logic is where the hardware curve is heading over the next year or two:
-
-1. **Zero-Rewrite Migration to Mobile On-Device AI:** As built-in browser models expand to Android and NPU-equipped laptops, every app already created on GadgetOS automatically shifts from cloud fallback to local execution without changing app code.
-2. **Real-Time Multimodal Field & Accessibility Tools:** Combining `OffscreenCanvas` camera gating, multimodal Gemini Nano scene understanding, and native Web Speech APIs opens the door to practical offline assistants—such as hands-free workshop checklists, lab timers, and live visual descriptions.
-3. **Composable Personal Software:** Instead of monolithic apps, users can snap small, single-purpose tools together across tabs—where a screen-capture extractor feeds a local translator, which feeds a personal study deck—all running locally on the user's own hardware.
-
----
-
-## Quickstart
-
-### Prerequisites
-- **Node.js `22.5+` or `24+`** (uses Node's built-in `node:sqlite` — no native C++ build tools required)
-- **Google Chrome `138+`** (recommended for on-device **Gemini Nano**)
-
-### Enable Chrome Built-in Gemini Nano (For Local `$0.00` Execution)
-1. `chrome://flags/#optimization-guide-on-device-model` -> **Enabled BypassPerfRequirement**
-2. `chrome://flags/#prompt-api-for-gemini-nano` -> **Enabled**
-3. `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` -> **Enabled** (for image, camera, and screen crops), then relaunch Chrome.
-
-*(If these flags are off or you open GadgetOS on mobile, `firebase/ai` will use the configured cloud fallback model.)*
-
-### Run Locally
 ```bash
 cp .env.example .env
-# Fill in your Firebase AI Logic / Gemini keys in .env
 npm install
 npm run dev
 ```
 
-- **Desktop Studio:** `http://localhost:5173`
-- **Public App Store:** `http://localhost:5173/store`
-- **Backend API:** `http://localhost:8787`
+The workspace opens at `http://localhost:5173`, the Store runs at `http://localhost:5173/store`, and the API server listens on `http://localhost:8787`. You can run the full test suite and production build anytime with:
 
-### Build & Run Tests
 ```bash
 npm test
 npm run build
 ```
 
-Deployment configurations are included for **Firebase Hosting + Cloud Run** (`firebase.json`) and **Docker Compose** (`docker compose up --build -d`).
-
----
-
 ## License
 
-This project is open-source software licensed under the **[MIT License](./LICENSE)**.
+Released under the [MIT License](./LICENSE).

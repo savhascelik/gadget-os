@@ -1,5 +1,11 @@
-const SHELL_CACHE = 'gadgetos-pwa-shell-v1';
-const APP_SHELL_URLS = ['/', '/index.html'];
+const SHELL_CACHE = 'gadgetos-pwa-shell-v2';
+const APP_SHELL_URLS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/pwa-icons/icon-192.png',
+  '/pwa-icons/icon-512.png',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -32,7 +38,10 @@ function isCacheablePwaRequest(url, request) {
   if (url.hostname.includes('googleapis.com')) return false;
 
   if (request.mode === 'navigate') return true;
+  if (url.pathname === '/manifest.webmanifest') return true;
   if (url.pathname.startsWith('/assets/')) return true;
+  if (url.pathname.startsWith('/pwa-icons/')) return true;
+  if (url.pathname.startsWith('/pwa/')) return true;
   if (url.pathname.startsWith('/api/v1/pwa/')) return true;
   return false;
 }

@@ -1,0 +1,42 @@
+{
+  "id": "/app/scope-rate-analyzer",
+  "name": "Scope Creep & Rate Analyzer",
+  "short_name": "Scope Creep & Rate Analy",
+  "description": "Local brief decomposition + deterministic day-rate & buffer quote calculator — Powered by GadgetOS",
+  "start_url": "/app/scope-rate-analyzer",
+  "scope": "/app/scope-rate-analyzer",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/scope-rate-analyzer/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/scope-rate-analyzer/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/scope-rate-analyzer/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/scope-rate-analyzer/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

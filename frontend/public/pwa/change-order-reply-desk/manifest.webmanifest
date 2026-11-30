@@ -1,0 +1,42 @@
+{
+  "id": "/app/change-order-reply-desk",
+  "name": "Live Change-Order & Reply Desk",
+  "short_name": "Live Change-Order & Repl",
+  "description": "os.bus quote.ready listener + JS pricing math + Local Nano reply + >$500 Master legal amendment — Powered by GadgetOS",
+  "start_url": "/app/change-order-reply-desk",
+  "scope": "/app/change-order-reply-desk",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/change-order-reply-desk/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/change-order-reply-desk/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/change-order-reply-desk/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/change-order-reply-desk/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

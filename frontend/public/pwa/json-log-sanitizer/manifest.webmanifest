@@ -1,0 +1,42 @@
+{
+  "id": "/app/json-log-sanitizer",
+  "name": "JSON & Log Sanitizer Workbench",
+  "short_name": "JSON & Log Sanitizer Wor",
+  "description": "Deterministic PII/token scrubber + local Gemini Nano incident root-cause triage — Powered by GadgetOS",
+  "start_url": "/app/json-log-sanitizer",
+  "scope": "/app/json-log-sanitizer",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/json-log-sanitizer/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/json-log-sanitizer/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/json-log-sanitizer/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/json-log-sanitizer/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -16,7 +16,7 @@ import { StoreMediaCard } from '../../store/StoreMediaCard';
 import { formatStoreCategoryLabel } from '../../store/storeCategories';
 import { StorePlatformHeader } from '../StorePlatformHeader';
 import { StoreCategoryRail, type StoreSortOption } from './StoreCategoryRail';
-import { StoreHeroShowcase } from './StoreHeroShowcase';
+import { selectTopHeroListings, StoreHeroShowcase } from './StoreHeroShowcase';
 import { StoreStudioLauncher } from './StoreStudioLauncher';
 
 export interface StoreExplorePageProps {
@@ -90,18 +90,19 @@ export const StoreExplorePage: React.FC<StoreExplorePageProps> = ({
   const heroSource = allCatalog.length > 0 ? allCatalog : displayedListings;
 
   const featuredWorkspaces = useMemo(() => {
-    const spotlightSlug = (heroSource.find((x) => x.storeSlug === 'region-ocr-snipper') ?? heroSource[0])?.storeSlug;
-    const pool = displayedListings.filter((x) => x.storeSlug !== spotlightSlug);
+    const heroSlugs = new Set(selectTopHeroListings(heroSource).map((x) => x.storeSlug));
+    const pool = displayedListings.filter((x) => !heroSlugs.has(x.storeSlug));
+    const fallbackPool = pool.length >= 3 ? pool : displayedListings;
     const seenCategories = new Set<string>();
     const picked: StoreListingSummary[] = [];
-    for (const item of pool) {
+    for (const item of fallbackPool) {
       if (!seenCategories.has(item.category)) {
         seenCategories.add(item.category);
         picked.push(item);
         if (picked.length === 3) return picked;
       }
     }
-    for (const item of pool) {
+    for (const item of fallbackPool) {
       if (!picked.some((p) => p.storeSlug === item.storeSlug)) {
         picked.push(item);
         if (picked.length === 3) break;

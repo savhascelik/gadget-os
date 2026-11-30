@@ -1,0 +1,42 @@
+{
+  "id": "/app/receipt-tip-studio",
+  "name": "Receipt & Tip Split Studio",
+  "short_name": "Receipt & Tip Split Stud",
+  "description": "Private multimodal receipt parser with instant diner & gratuity math — Powered by GadgetOS",
+  "start_url": "/app/receipt-tip-studio",
+  "scope": "/app/receipt-tip-studio",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#0B0D11",
+  "theme_color": "#0B0D11",
+  "icons": [
+    {
+      "src": "/pwa/receipt-tip-studio/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/receipt-tip-studio/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa/receipt-tip-studio/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/receipt-tip-studio/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

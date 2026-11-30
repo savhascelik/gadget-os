@@ -15,14 +15,15 @@ import {
   setStoredSessionToken,
   writeJson,
 } from './offlineVault';
-import type {
-  CommunityMetrics,
-  CreditWallet,
-  QuotaStatus,
-  RolePermissions,
-  SessionState,
-  UserProfile,
-  UserSettings,
+import {
+  isAuthenticatedSession,
+  type CommunityMetrics,
+  type CreditWallet,
+  type QuotaStatus,
+  type RolePermissions,
+  type SessionState,
+  type UserProfile,
+  type UserSettings,
 } from './types';
 
 interface AuthBundleResponse {
@@ -61,6 +62,14 @@ export const sessionTelemetryClient = {
         method: 'POST',
         body: JSON.stringify(existingToken ? { token: existingToken } : {}),
       });
+      // Guard against race with ?judge=<CODE> auto-login completing while /auth/session was in flight
+      const latestToken = getStoredSessionToken();
+      if (latestToken && latestToken !== existingToken) {
+        const current = ensureOfflineSession();
+        if (isAuthenticatedSession(current)) {
+          return { ...current, backendOnline: true };
+        }
+      }
       return hydrateSessionFromBundle(data);
     } catch {
       return ensureOfflineSession();
